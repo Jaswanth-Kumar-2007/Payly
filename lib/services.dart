@@ -260,8 +260,12 @@ class Db {
   // ---------- cashback rewards (recorded per payment; shown in Offers & rewards) ----------
   static CollectionReference<Map<String, dynamic>> get rewards => userDoc.collection('rewards');
 
+  /// Records the reward and credits it to the wallet in one atomic write (rules check both match).
   static void addReward(String txnId, int paise) {
-    rewards.doc(txnId).set({'amount': paise, 'ts': FieldValue.serverTimestamp()}).catchError((_) {});
+    final b = fs.batch();
+    b.set(rewards.doc(txnId), {'amount': paise, 'ts': FieldValue.serverTimestamp()});
+    b.update(walletDoc, {'balance': FieldValue.increment(paise), 'lastReward': txnId});
+    b.commit().catchError((_) {});
   }
 
   static Stream<int> rewardTotal() => rewards.snapshots().map((s) => s.docs.fold<int>(0, (a, d) => a + ((d.data()['amount'] ?? 0) as int)));
@@ -362,6 +366,19 @@ class Db {
 
   static Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> incomingRequests() =>
       requests.where('to', isEqualTo: uid).where('status', isEqualTo: 'pending').snapshots().map((s) => s.docs);
+
+  /// Every request I sent or received (for History). Paid ones are skipped: the transfer itself shows there.
+  static Stream<List<TxItem>> requestHistory() => requests.where('participants', arrayContains: uid).snapshots().map((s) => [
+        for (final d in s.docs)
+          if (d.data()['status'] != 'paid')
+            () {
+              final r = d.data();
+              final mine = r['from'] == uid;
+              final st = r['status'] == 'pending' ? 'pending' : 'failed';
+              return TxItem(d.id, true, mine ? 'req_out' : 'req_in', mine ? (r['toName'] ?? '') : (r['fromName'] ?? ''), mine ? (r['toVpa'] ?? '') : (r['fromVpa'] ?? ''),
+                  (r['amount'] ?? 0) as int, r['note'] ?? '', st, (r['ts'] as Timestamp?)?.toDate());
+            }(),
+      ]);
 
   static Future<void> setRequestStatus(String id, String status) => requests.doc(id).update({'status': status});
 

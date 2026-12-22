@@ -32,6 +32,10 @@ String txLabel(TxItem t) {
   switch (t.direction) {
     case 'received':
       return 'Received from';
+    case 'req_out':
+      return 'You requested from';
+    case 'req_in':
+      return 'Requested by';
     case 'credit':
       return 'Added by';
     case 'debit':
@@ -51,8 +55,8 @@ class HistoryTab extends StatefulWidget {
 }
 
 class _HistoryTabState extends State<HistoryTab> {
-  List<TxItem> _wallet = [], _external = [];
-  StreamSubscription? _a, _b;
+  List<TxItem> _wallet = [], _external = [], _reqs = [];
+  StreamSubscription? _a, _b, _c;
   String? _error;
   String _filter = 'All';
   String _dir = 'Any';
@@ -62,6 +66,7 @@ class _HistoryTabState extends State<HistoryTab> {
   void initState() {
     super.initState();
     _a = Db.transfersStream().listen((v) => setState(() => _wallet = v), onError: (e) => setState(() => _error = friendlyError(e)));
+    _c = Db.requestHistory().listen((v) => setState(() => _reqs = v), onError: (_) {});
     _b = Db.externalStream().listen((v) => setState(() => _external = v), onError: (e) => setState(() => _error = friendlyError(e)));
   }
 
@@ -69,11 +74,12 @@ class _HistoryTabState extends State<HistoryTab> {
   void dispose() {
     _a?.cancel();
     _b?.cancel();
+    _c?.cancel();
     super.dispose();
   }
 
   List<TxItem> get _items {
-    var all = [..._wallet, ..._external];
+    var all = [..._wallet, ..._external, ..._reqs];
     if (widget.vpaFilter != null) all = all.where((t) => t.vpa == widget.vpaFilter).toList();
     if (_filter == 'Wallet') all = all.where((t) => t.virtual).toList();
     if (_filter == 'UPI app') all = all.where((t) => !t.virtual).toList();
@@ -178,8 +184,9 @@ class _HistoryTabState extends State<HistoryTab> {
   Widget _row(TxItem t) {
     final failed = t.status == 'failed';
     final pend = t.status == 'pending';
+    final isReq = t.direction.startsWith('req_');
     return InkWell(
-      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TxDetailScreen(tx: t))),
+      onTap: isReq ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => TxDetailScreen(tx: t))),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
         child: Column(children: [
@@ -199,7 +206,7 @@ class _HistoryTabState extends State<HistoryTab> {
               const SizedBox(height: 14),
               Builder(builder: (_) {
                 final c = failed ? Colors.red : (pend ? const Color(0xFFB26A00) : (t.isOut ? kPrimary : const Color(0xFF1B7F3B)));
-                final label = failed ? 'Failed' : (pend ? 'Pending' : (t.isOut ? 'Sent' : 'Received'));
+                final label = isReq ? (failed ? 'Declined' : 'Requested') : (failed ? 'Failed' : (pend ? 'Pending' : (t.isOut ? 'Sent' : 'Received')));
                 return Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
                   decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(8)),

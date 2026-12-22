@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -55,7 +56,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   bool _paused = false;
   final List<StreamSubscription> _subs = [];
   DateTime _lastShake = DateTime(2000);
-  final Map<String, Map<String, dynamic>> _notifs = {};
+  final Map<String, Map<String, dynamic>> _notifs = {}; // from the server
+  final Map<String, Map<String, dynamic>> _localAlerts = {}; // payments / chat / budget alerts kept on this phone
+  final Set<String> _seenReq = {};
+  Timer? _readPoll;
+
+  Map<String, Map<String, dynamic>> get _all => {..._localAlerts, ..._notifs};
   bool _firstNotif = true, _firstPay = true, _firstReq = true, _firstChat = true;
   final Map<String, DateTime> _chatSeen = {};
 
@@ -63,6 +69,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // The Android "Mark as read" button runs in a background isolate, so re-read the saved state while the app is open.
+    _readPoll = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (_ready && !_paused) _loadNotifState(onlyIfChanged: true);
+    });
     _boot();
   }
 
@@ -73,15 +83,33 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   // ---- notification read / deleted state (kept on this device) ----
-  Future<void> _loadNotifState() async {
+  Future<void> _loadNotifState({bool onlyIfChanged = false}) async {
     final p = await SharedPreferences.getInstance();
     await p.reload();
-    _readIds = (p.getStringList('notif_read_${Db.uid}') ?? <String>[]).toSet();
-    _delIds = (p.getStringList('notif_del_${Db.uid}') ?? <String>[]).toSet();
+    final read = (p.getStringList('notif_read_${Db.uid}') ?? <String>[]).toSet();
+    final del = (p.getStringList('notif_del_${Db.uid}') ?? <String>[]).toSet();
+    if (_localAlerts.isEmpty) {
+      try {
+        final raw = jsonDecode(p.getString('notif_local_${Db.uid}') ?? '{}') as Map<String, dynamic>;
+        raw.forEach((k, v) => _localAlerts[k] = Map<String, dynamic>.from(v as Map));
+      } catch (_) {}
+    }
+    if (onlyIfChanged && read.length == _readIds.length && read.containsAll(_readIds) && del.length == _delIds.length) return;
+    _readIds = read;
+    _delIds = del;
     if (mounted) setState(_recount);
   }
 
-  void _recount() => _unread = _notifs.keys.where((id) => !_delIds.contains(id) && !_readIds.contains(id)).length;
+  Future<void> _saveLocal() async {
+    final p = await SharedPreferences.getInstance();
+    final keys = _localAlerts.keys.toList()..sort();
+    for (final k in keys.take((keys.length - 50).clamp(0, 1 << 20))) {
+      _localAlerts.remove(k);
+    }
+    await p.setString('notif_local_${Db.uid}', jsonEncode(_localAlerts));
+  }
+
+  void _recount() => _unread = _all.keys.where((id) => !_delIds.contains(id) && !_readIds.contains(id)).length;
 
   Future<void> _saveNotifState() async {
     final p = await SharedPreferences.getInstance();
@@ -97,7 +125,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   void _markAllRead() {
-    _readIds.addAll(_notifs.keys);
+    _readIds.addAll(_all.keys);
     setState(_recount);
     _saveNotifState();
   }
@@ -109,7 +137,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   void _clearAllNotifs() {
-    _delIds.addAll(_notifs.keys);
+    _delIds.addAll(_all.keys);
     setState(_recount);
     _saveNotifState();
   }
@@ -319,7 +347,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  void _alert(String title, String body, {IconData icon = Icons.notifications_active, int tab = 3, String? nid}) {
+  void _alert(String title, String body, {IconData icon = Icons.notifications_active, int tab = 3, String? nid, bool record = true}) {
+    // Alerts that don't come from the server get a local record, so they show in Alerts and can be marked as read.
+    if (nid == null && record) {
+      nid = 'l${DateTime.now().microsecondsSinceEpoch}';
+      _localAlerts[nid] = {'title': title, 'body': body, 'ts': DateTime.now().millisecondsSinceEpoch};
+      _saveLocal();
+      if (mounted) setState(_recount);
+    }
     // Real Android heads-up notification (drops from the top like WhatsApp), even while the app is open.
     () async {
       try {
@@ -402,9 +437,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _subs.add(Db.incomingRequests().listen((docs) {
       if (!_firstReq) {
         for (final d in docs) {
+          if (!_seenReq.add(d.id)) continue;
           final r = d.data();
-          _alert('${r['fromName']} requested ${rupees(r['amount'])}', r['note'] ?? '', icon: Icons.request_page);
+          _alert('${r['fromName']} requested ${rupees(r['amount'])}', r['note'] ?? '', icon: Icons.request_page, record: false);
         }
+      } else {
+        _seenReq.addAll(docs.map((d) => d.id));
       }
       _firstReq = false;
     }, onError: (_) {}));
@@ -423,6 +461,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _readPoll?.cancel();
     BudgetStore.data.removeListener(_checkBudget);
     BudgetStore.stop();
     for (final s in _subs) {
@@ -467,7 +506,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       const SafeArea(bottom: false, child: SearchTab()),
       const SizedBox(),
       SafeArea(bottom: false, child: AlertsTab(
-        items: [for (final e in _notifs.entries) if (!_delIds.contains(e.key)) {...e.value, 'id': e.key}],
+        items: [for (final e in _all.entries) if (!_delIds.contains(e.key)) {...e.value, 'id': e.key}],
         readIds: _readIds,
         onRead: _markRead,
         onDelete: _deleteNotif,

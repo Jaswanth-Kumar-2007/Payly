@@ -2,6 +2,17 @@
 
 All notable changes to Payly. Format based on [Keep a Changelog](https://keepachangelog.com), versions follow [SemVer](https://semver.org).
 
+## [1.0.3] - 2026-12-22
+
+### Fixed
+- **Cashback** is now actually added to your wallet balance (before, it was only recorded in Rewards).
+- **Money requests:** they now appear in History for both people (*You requested from* / *Requested by*, with Requested / Declined status). The Alerts list no longer flickers between Pay and Decline, and a request no longer re-notifies on every update.
+- **Mark as read on the Android notification** now updates Alerts right away (including while the app is open), and payment, chat and budget notifications now appear in Alerts so they can be marked as read too.
+
+### Upgrade notes
+- Publish the updated `firestore.rules` (cashback credit). Without it, cashback is recorded but the balance is not credited.
+- Cashback earned before this version was never credited and is not backfilled.
+
 ## [1.0.2] - 2026-12-22
 
 ### Added

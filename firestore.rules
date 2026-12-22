@@ -60,7 +60,19 @@ service cloud.firestore {
       allow create: if request.auth.uid == uid && request.resource.data.balance == 0;
       allow update: if isAdmin()
         || (request.auth.uid == uid && request.resource.data.balance == resource.data.balance)
-        || transferLeg(uid);
+        || transferLeg(uid)
+        || rewardLeg(uid);
+    }
+
+    // Cashback: balance may rise only by the amount of a reward doc created in the same write.
+    function rewardLeg(uid) {
+      let rid = request.resource.data.lastReward;
+      let rpath = /databases/$(db)/documents/users/$(uid)/rewards/$(rid);
+      return request.auth.uid == uid
+        && rid is string
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance', 'lastReward'])
+        && !exists(rpath)
+        && getAfter(rpath).data.amount == request.resource.data.balance - resource.data.balance;
     }
 
     function transferLeg(uid) {

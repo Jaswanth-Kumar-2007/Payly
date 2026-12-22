@@ -8,7 +8,7 @@ import '../upi.dart';
 import '../widgets.dart';
 import 'pay.dart';
 
-class AlertsTab extends StatelessWidget {
+class AlertsTab extends StatefulWidget {
   final List<Map<String, dynamic>> items; // each has an 'id'
   final Set<String> readIds;
   final void Function(String id) onRead;
@@ -18,11 +18,40 @@ class AlertsTab extends StatelessWidget {
   const AlertsTab({super.key, required this.items, required this.readIds, required this.onRead, required this.onDelete, required this.onMarkAll, required this.onClearAll});
 
   @override
+  State<AlertsTab> createState() => _AlertsTabState();
+}
+
+class _AlertsTabState extends State<AlertsTab> {
+  // One stream for the tab's lifetime: creating it in build() made the list re-subscribe and flicker.
+  late final Stream<List<QueryDocumentSnapshot<Map<String, dynamic>>>> _reqs = Db.incomingRequests();
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> _last = const [];
+  final _busy = <String>{};
+
+  List<Map<String, dynamic>> get items => widget.items;
+  Set<String> get readIds => widget.readIds;
+  void Function(String id) get onRead => widget.onRead;
+  void Function(String id) get onDelete => widget.onDelete;
+  VoidCallback get onMarkAll => widget.onMarkAll;
+  VoidCallback get onClearAll => widget.onClearAll;
+
+  @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<QueryDocumentSnapshot<Map<String, dynamic>>>>(
-      stream: Db.incomingRequests(),
-      builder: (context, snap) => _build(context, snap.data ?? const []),
+      stream: _reqs,
+      builder: (context, snap) {
+        if (snap.hasData) _last = snap.data!;
+        return _build(context, _last.where((d) => !_busy.contains(d.id)).toList());
+      },
     );
+  }
+
+  Future<void> _decline(String id) async {
+    setState(() => _busy.add(id));
+    try {
+      await Db.setRequestStatus(id, 'declined');
+    } catch (_) {
+      if (mounted) setState(() => _busy.remove(id));
+    }
   }
 
   Widget _header(BuildContext context, int unread, bool any) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -46,8 +75,9 @@ class AlertsTab extends StatelessWidget {
 
   Widget _build(BuildContext context, List<QueryDocumentSnapshot<Map<String, dynamic>>> reqs) {
     final sorted = [...items]..sort((a, b) {
-        final x = (a['ts'] as Timestamp?)?.millisecondsSinceEpoch ?? 1 << 50;
-        final y = (b['ts'] as Timestamp?)?.millisecondsSinceEpoch ?? 1 << 50;
+        int ms(dynamic t) => t is Timestamp ? t.millisecondsSinceEpoch : (t is int ? t : 1 << 50);
+        final x = ms(a['ts']);
+        final y = ms(b['ts']);
         return y.compareTo(x);
       });
     final unread = sorted.where((n) => !readIds.contains(n['id'])).length;
@@ -91,7 +121,7 @@ class AlertsTab extends StatelessWidget {
       subtitle: Text(r['note'] == '' ? r['fromVpa'] : '${r['note']}\n${r['fromVpa']}'),
       isThreeLine: r['note'] != '',
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        IconButton(icon: const Icon(Icons.close, color: Colors.red), onPressed: () => Db.setRequestStatus(doc.id, 'declined')),
+        IconButton(icon: const Icon(Icons.close, color: Colors.red), onPressed: () => _decline(doc.id)),
         FilledButton(
           style: FilledButton.styleFrom(minimumSize: const Size(64, 36)),
           onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => PayScreen(payee: UpiPayee(vpa: r['fromVpa'], name: r['fromName'], amount: r['amount'] / 100, note: r['note']), requestId: doc.id))),
@@ -104,7 +134,8 @@ class AlertsTab extends StatelessWidget {
   Widget _notification(BuildContext context, Map<String, dynamic> n) {
     final id = n['id'] as String;
     final unread = !readIds.contains(id);
-    final ts = (n['ts'] as Timestamp?)?.toDate();
+    final rawTs = n['ts'];
+    final ts = rawTs is Timestamp ? rawTs.toDate() : (rawTs is int ? DateTime.fromMillisecondsSinceEpoch(rawTs) : null);
     final title = (n['title'] ?? '') as String;
     final isBudget = title.toLowerCase().contains('budget') || title.toLowerCase().contains('limit');
     return Dismissible(
