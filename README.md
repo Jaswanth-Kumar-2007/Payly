@@ -1,7 +1,64 @@
-# Payly (Flutter app + React admin website)
+<p align="center"><img src="docs/banner.svg" alt="Payly" width="100%"></p>
 
-Powered by KJK. Login = mobile number + password (stored in Firebase as `number@kjk.com`).
-UPI ID = `number@kjk`. Wallet balance is controlled by admins only.
+<p align="center">
+  <a href="https://github.com/Jaswanth-Kumar-2007/Payly/releases/latest/download/payly.apk"><img src="https://img.shields.io/badge/Download-payly.apk-5B2EA6?style=for-the-badge&logo=android&logoColor=white" alt="Download APK"></a>
+  <a href="https://github.com/Jaswanth-Kumar-2007/Payly/releases/latest"><img src="https://img.shields.io/github/v/release/Jaswanth-Kumar-2007/Payly?style=for-the-badge&color=3F1D7A" alt="Latest release"></a>
+</p>
+<p align="center">
+  <img src="https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white" alt="Flutter">
+  <img src="https://img.shields.io/badge/Firebase-FFCA28?logo=firebase&logoColor=black" alt="Firebase">
+  <img src="https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB" alt="React">
+  <img src="https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white" alt="Vite">
+  <img src="https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin">
+</p>
+
+# Payly
+
+A UPI-style payments app (Flutter + Firebase) with an admin website (React + Vite). *Powered by KJK.*
+
+## Download
+
+**[Download the latest APK](https://github.com/Jaswanth-Kumar-2007/Payly/releases/latest/download/payly.apk)** (Android 6.0+).
+All versions and release notes: [Releases](https://github.com/Jaswanth-Kumar-2007/Payly/releases).
+Allow *Install unknown apps* for your browser or file manager, then open the file.
+
+## Features
+
+| | |
+|---|---|
+| **Wallet payments** | Pay other Payly users (`number@kjk`) with a 4-digit UPI PIN. Atomic, rule-checked transfers. |
+| **Swipe to pay** | Review amount, sender and receiver, then swipe to confirm. |
+| **Scan & pay** | Any standard UPI QR. Share your own QR as an image. |
+| **Other UPI apps** | Hands off to your UPI app, records the result or keeps it *Pending* until you confirm. |
+| **Budget tracker** | Monthly budget, category limits, safe-to-spend per day, 6-month chart. |
+| **Chat** | Real-time chat with payment bubbles; group expense splitter. |
+| **Rewards** | Random cashback on wallet payments of ₹10+. |
+| **Security** | One device per account, optional fingerprint/face lock, tamper-evident ledger. |
+| **Look** | Light / dark / system theme, floating nav, heads-up notifications. |
+| **Admin** | In-app admin panel and a React admin website (balances, notifications, ledger check). |
+
+<!-- Screenshots: add images to docs/screenshots/ then uncomment.
+## Screenshots
+
+<p>
+  <img src="docs/screenshots/home.png" width="23%">
+  <img src="docs/screenshots/pay.png" width="23%">
+  <img src="docs/screenshots/budget.png" width="23%">
+  <img src="docs/screenshots/chat.png" width="23%">
+</p>
+-->
+
+## Project layout
+
+```
+lib/         Flutter app (screens, services, theme)
+android/     Android project (Kotlin handler for UPI app results)
+website/     React + Vite admin console
+firestore.rules   Firestore security rules (tested on the emulator)
+docs/        Banner, logo, screenshots
+```
+
+---
 
 ## 1. Firebase setup (once)
 1. Authentication → Sign-in method → enable **Email/Password**.

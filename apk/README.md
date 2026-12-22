@@ -1,10 +1,7 @@
-﻿# apk/
+# apk/
 
-Release builds of Payly are placed here (`payly.apk`).
+Local folder for release builds (`payly.apk`). APK files are git-ignored: publish them on
+GitHub **Releases** instead of committing them.
 
-Build one with:
-
-    flutter build apk --release
-
-then copy `build/app/outputs/flutter-apk/app-release.apk` into this folder.
-Tip: for sharing, attach the APK to a GitHub *Release* instead of committing it.
+Build with `flutter build apk --release`, then copy
+`build/app/outputs/flutter-apk/app-release.apk` here as `payly.apk`.

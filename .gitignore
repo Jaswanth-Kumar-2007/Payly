@@ -70,3 +70,6 @@ website/dist/
 *.iml
 .idea/
 coverage/
+
+# Release APKs are published on GitHub Releases, not committed
+apk/*.apk
