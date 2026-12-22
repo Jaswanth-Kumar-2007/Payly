@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
@@ -29,6 +30,57 @@ class PayToVpaScreen extends StatefulWidget {
 class _PayToVpaScreenState extends State<PayToVpaScreen> {
   final _vpa = TextEditingController();
   final _key = GlobalKey<FormState>();
+  Timer? _debounce;
+  String? _foundName; // verified Payly account holder name
+  bool _looking = false, _notFound = false;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _vpa.dispose();
+    super.dispose();
+  }
+
+  String get _fullVpa {
+    final v = _vpa.text.trim().toLowerCase();
+    return widget.byMobile ? '$v@$kHandle' : v;
+  }
+
+  /// Looks up the account holder's name as soon as a full Payly UPI ID / number is typed.
+  void _onChanged(String _) {
+    _debounce?.cancel();
+    setState(() {
+      _foundName = null;
+      _notFound = false;
+      _looking = false;
+    });
+    final v = _fullVpa;
+    final ok = widget.byMobile ? RegExp(r'^\d{10}$').hasMatch(_vpa.text.trim()) : UpiPayee.isValidVpa(v);
+    if (!ok) return;
+    setState(() => _looking = true);
+    _debounce = Timer(const Duration(milliseconds: 400), () async {
+      String? name;
+      var missing = false;
+      try {
+        if (v.endsWith('@$kHandle')) {
+          final u = await Db.findByVpa(v);
+          if (u == null) {
+            missing = true;
+          } else {
+            name = (u['name'] ?? '').toString();
+          }
+        } else {
+          name = await VpaNames.get(v); // other apps: only names seen before in a scanned QR
+        }
+      } catch (_) {}
+      if (!mounted || v != _fullVpa) return;
+      setState(() {
+        _looking = false;
+        _foundName = (name == null || name.isEmpty) ? null : name;
+        _notFound = missing;
+      });
+    });
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -38,6 +90,7 @@ class _PayToVpaScreenState extends State<PayToVpaScreen> {
           child: ListView(padding: const EdgeInsets.all(16), children: [
             TextFormField(
               controller: _vpa,
+              onChanged: _onChanged,
               keyboardType: widget.byMobile ? TextInputType.phone : TextInputType.emailAddress,
               maxLength: widget.byMobile ? 10 : null,
               decoration: InputDecoration(
@@ -52,12 +105,29 @@ class _PayToVpaScreenState extends State<PayToVpaScreen> {
                 return UpiPayee.isValidVpa(v) ? null : 'Invalid UPI ID';
               },
             ),
-            const SizedBox(height: 16),
+            if (_looking)
+              const Padding(padding: EdgeInsets.only(bottom: 8), child: Row(children: [SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 10), Text('Checking account…')]))
+            else if (_foundName != null)
+              Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: Colors.green.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+                child: Row(children: [
+                  const Icon(Icons.verified, color: Colors.green),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(_foundName!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800))),
+                ]),
+              )
+            else if (_fullVpa.isNotEmpty && !_fullVpa.endsWith('@$kHandle') && UpiPayee.isValidVpa(_fullVpa))
+              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text("Name appears for IDs you've scanned before. Other apps verify the name when you pay.", style: TextStyle(color: context.muted, fontSize: 12.5)))
+            else if (_notFound)
+              const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('No Payly user found for this ID', style: TextStyle(color: Colors.red))),
+            const SizedBox(height: 8),
             FilledButton(
               onPressed: () {
                 if (!_key.currentState!.validate()) return;
-                final v = widget.byMobile ? '${_vpa.text.trim()}@$kHandle' : _vpa.text.trim().toLowerCase();
-                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PayScreen(payee: UpiPayee(vpa: v, name: v), request: widget.request)));
+                final v = _fullVpa;
+                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PayScreen(payee: UpiPayee(vpa: v, name: _foundName ?? v), request: widget.request)));
               },
               child: const Text('Continue'),
             ),

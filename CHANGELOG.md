@@ -2,6 +2,17 @@
 
 All notable changes to Payly. Format based on [Keep a Changelog](https://keepachangelog.com), versions follow [SemVer](https://semver.org).
 
+## [1.0.2] - 2026-12-22
+
+### Added
+- **Pay to UPI ID / mobile number:** the account holder's name is fetched and shown (with a verified tick) as soon as you type a full Payly ID, like scanning a QR does.
+- **Chat:** you now get a notification when someone messages you.
+- **Other UPI apps (e.g. `@ybl`):** names from QR codes you have scanned are remembered and shown when you type that ID later.
+
+### Fixed
+- **Alerts:** the per-item menu keeps its entry after reading and shows **Marked as read** instead of the option disappearing.
+- **Chat:** the other person no longer gets stuck on "Chat is unavailable right now"; the message stream is stable, *Try again* reconnects, and the error code is shown if it still fails.
+
 ## [1.0.1] - 2026-12-22
 
 ### Added

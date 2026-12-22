@@ -135,7 +135,7 @@ class AlertsTab extends StatelessWidget {
             icon: Icon(Icons.more_vert, color: context.muted),
             onSelected: (v) => v == 'read' ? onRead(id) : onDelete(id),
             itemBuilder: (_) => [
-              if (unread) const PopupMenuItem(value: 'read', child: ListTile(dense: true, leading: Icon(Icons.done), title: Text('Mark as read'))),
+              PopupMenuItem(value: 'read', enabled: unread, child: ListTile(dense: true, leading: Icon(unread ? Icons.done : Icons.done_all, color: unread ? null : Colors.green), title: Text(unread ? 'Mark as read' : 'Marked as read'))),
               const PopupMenuItem(value: 'delete', child: ListTile(dense: true, leading: Icon(Icons.delete_outline), title: Text('Delete'))),
             ],
           ),

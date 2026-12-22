@@ -21,6 +21,7 @@ class _ChatScreenState extends State<ChatScreen> {
   final _c = TextEditingController();
   final _scroll = ScrollController();
   List<TxItem> _tx = [];
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _msgs = Db.chatMessages(widget.otherUid);
 
   @override
   void initState() {
@@ -60,10 +61,11 @@ class _ChatScreenState extends State<ChatScreen> {
       body: Column(children: [
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: Db.chatMessages(widget.otherUid),
+            stream: _msgs,
             builder: (context, snap) {
               if (snap.hasError) {
-                final denied = snap.error is FirebaseException && (snap.error as FirebaseException).code == 'permission-denied';
+                final code = snap.error is FirebaseException ? (snap.error as FirebaseException).code : '';
+                final denied = code == 'permission-denied';
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(28),
@@ -72,9 +74,9 @@ class _ChatScreenState extends State<ChatScreen> {
                       const SizedBox(height: 14),
                       Text(denied ? 'Chat is being set up' : 'Chat is unavailable right now', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 6),
-                      Text(denied ? 'Chat needs a one-time update on the server. Please try again in a little while.' : 'Please check your internet connection and try again.', textAlign: TextAlign.center, style: TextStyle(color: context.muted)),
+                      Text(denied ? 'Chat needs a one-time update on the server. Please try again in a little while.' : 'Please check your internet connection and try again.${code.isEmpty ? '' : ' ($code)'}', textAlign: TextAlign.center, style: TextStyle(color: context.muted)),
                       const SizedBox(height: 14),
-                      OutlinedButton(onPressed: () => setState(() {}), child: const Text('Try again')),
+                      OutlinedButton(onPressed: () => setState(() => _msgs = Db.chatMessages(widget.otherUid)), child: const Text('Try again')),
                     ]),
                   ),
                 );

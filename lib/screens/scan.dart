@@ -28,6 +28,7 @@ class _ScanScreenState extends State<ScanScreen> {
       final payee = UpiPayee.parse(b.rawValue ?? '');
       if (payee != null) {
         _handled = true;
+        VpaNames.save(payee.vpa, payee.name);
         Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => PayScreen(payee: payee)));
         return;
       }

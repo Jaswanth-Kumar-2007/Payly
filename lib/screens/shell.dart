@@ -56,7 +56,8 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   final List<StreamSubscription> _subs = [];
   DateTime _lastShake = DateTime(2000);
   final Map<String, Map<String, dynamic>> _notifs = {};
-  bool _firstNotif = true, _firstPay = true, _firstReq = true;
+  bool _firstNotif = true, _firstPay = true, _firstReq = true, _firstChat = true;
+  final Map<String, DateTime> _chatSeen = {};
 
   @override
   void initState() {
@@ -381,6 +382,21 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
         }
       }
       _firstPay = false;
+    }, onError: (_) {}));
+    // new chat messages from other people
+    _subs.add(Db.myChats().listen((snap) {
+      for (final d in snap.docs) {
+        final m = d.data();
+        final ts = (m['lastTs'] as Timestamp?)?.toDate();
+        if (ts == null) continue;
+        final prev = _chatSeen[d.id];
+        _chatSeen[d.id] = ts;
+        if (_firstChat || m['lastFrom'] == Db.uid || (prev != null && !ts.isAfter(prev)) || d.metadata.hasPendingWrites) continue;
+        final from = (m['lastFrom'] ?? '') as String;
+        final name = ((m['names'] ?? {}) as Map)[from] ?? 'New message';
+        _alert('$name', '${m['lastMsg'] ?? ''}', icon: Icons.chat_bubble, tab: 0);
+      }
+      _firstChat = false;
     }, onError: (_) {}));
     // money requests
     _subs.add(Db.incomingRequests().listen((docs) {
