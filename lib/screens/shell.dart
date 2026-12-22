@@ -9,11 +9,13 @@ import 'package:local_auth/local_auth.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../budget_store.dart';
 import '../main.dart';
 import '../services.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'alerts.dart';
+import 'budget.dart';
 import 'history.dart';
 import 'home.dart';
 import 'login.dart';
@@ -22,6 +24,19 @@ import 'scan.dart';
 import 'search.dart';
 
 final _local = FlutterLocalNotificationsPlugin();
+
+/// Runs when the user taps an action on a system notification while the app is closed or in the background.
+@pragma('vm:entry-point')
+void notificationBackgroundHandler(NotificationResponse r) async {
+  if (r.actionId != 'mark_read') return;
+  final parts = (r.payload ?? '').split('|'); // tab|notificationId|uid
+  if (parts.length < 3 || parts[1].isEmpty) return;
+  final p = await SharedPreferences.getInstance();
+  await p.reload();
+  final key = 'notif_read_${parts[2]}';
+  final read = (p.getStringList(key) ?? <String>[]).toSet()..add(parts[1]);
+  await p.setStringList(key, read.toList());
+}
 
 class Shell extends StatefulWidget {
   const Shell({super.key});
@@ -36,6 +51,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   bool _ready = false;
   String? _bootError;
   int _unread = 0;
+  Set<String> _readIds = {}, _delIds = {};
   bool _paused = false;
   final List<StreamSubscription> _subs = [];
   DateTime _lastShake = DateTime(2000);
@@ -50,7 +66,52 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState s) => _paused = s != AppLifecycleState.resumed;
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    _paused = s != AppLifecycleState.resumed;
+    if (s == AppLifecycleState.resumed && _ready) _loadNotifState();
+  }
+
+  // ---- notification read / deleted state (kept on this device) ----
+  Future<void> _loadNotifState() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    _readIds = (p.getStringList('notif_read_${Db.uid}') ?? <String>[]).toSet();
+    _delIds = (p.getStringList('notif_del_${Db.uid}') ?? <String>[]).toSet();
+    if (mounted) setState(_recount);
+  }
+
+  void _recount() => _unread = _notifs.keys.where((id) => !_delIds.contains(id) && !_readIds.contains(id)).length;
+
+  Future<void> _saveNotifState() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList('notif_read_${Db.uid}', _readIds.toList());
+    await p.setStringList('notif_del_${Db.uid}', _delIds.toList());
+  }
+
+  void _markRead(String id) {
+    if (_readIds.add(id)) {
+      setState(_recount);
+      _saveNotifState();
+    }
+  }
+
+  void _markAllRead() {
+    _readIds.addAll(_notifs.keys);
+    setState(_recount);
+    _saveNotifState();
+  }
+
+  void _deleteNotif(String id) {
+    _delIds.add(id);
+    setState(_recount);
+    _saveNotifState();
+  }
+
+  void _clearAllNotifs() {
+    _delIds.addAll(_notifs.keys);
+    setState(_recount);
+    _saveNotifState();
+  }
 
   Future<void> _boot() async {
     try {
@@ -72,12 +133,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }
     Session.name = u?['name'] ?? '';
     Session.avatar = (u?['avatar'] ?? 0) as int;
+    await _loadNotifState();
+    await BudgetStore.load();
     await _initLocalNotifications();
     _guardSession();
     _listenNotifications();
     _listenPayments();
     _listenShake();
     _listenConnection();
+    _listenBudget();
+    _subs.add(Db.userDoc.snapshots().listen((d) => Session.frozen = d.data()?['frozen'] == true, onError: (_) {}));
     if (mounted) setState(() => _ready = true);
     // New accounts set a UPI PIN straight away, then may enable fingerprint/face lock.
     if (!await Db.hasPin() && mounted) {
@@ -160,6 +225,61 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     }, onError: (_) {}));
   }
 
+  // ------------------------------------------------------------ budget alerts
+  List<TxItem> _txW = [], _txE = [];
+  bool _gotW = false, _gotE = false;
+
+  void _listenBudget() {
+    BudgetStore.data.addListener(_checkBudget);
+    _subs.add(Db.transfersStream().listen((l) {
+      _txW = l;
+      _gotW = true;
+      _checkBudget();
+    }, onError: (_) {}));
+    _subs.add(Db.externalStream().listen((l) {
+      _txE = l;
+      _gotE = true;
+      _checkBudget();
+    }, onError: (_) {}));
+  }
+
+  /// Alerts once per month at 80% and 100% of the monthly budget, and at 100% of each category limit.
+  Future<void> _checkBudget() async {
+    if (!_gotW || !_gotE || !mounted) return;
+    final monthly = BudgetStore.monthly;
+    final limits = BudgetStore.cats;
+    if (monthly <= 0 && limits.values.every((v) => v <= 0)) return;
+    final now = DateTime.now();
+    final mine = [..._txW, ..._txE].where(isBudgetSpend).where((t) => t.ts!.year == now.year && t.ts!.month == now.month).toList();
+    final p = await SharedPreferences.getInstance();
+    final key = 'budget_alerts_${Db.uid}_${now.year}_${now.month}';
+    final fired = (p.getStringList(key) ?? <String>[]).toSet();
+    final out = <(String, String)>[];
+    String r(int paise) => rupees(paise).replaceAll('.00', '');
+
+    final spent = mine.fold<int>(0, (a, t) => a + t.paise);
+    if (monthly > 0) {
+      final ratio = spent / monthly;
+      if (ratio >= 1) {
+        fired.add('all:80');
+        if (fired.add('all:100')) out.add(('Budget crossed', "You've spent ${r(spent)} of your ${r(monthly)} monthly budget."));
+      } else if (ratio >= 0.8 && fired.add('all:80')) {
+        out.add(('80% of budget used', 'Only ${r(monthly - spent)} left this month.'));
+      }
+    }
+    for (final c in kBudgetCats) {
+      final limit = limits[c.name] ?? 0;
+      if (limit <= 0) continue;
+      final cs = mine.where((t) => budgetCatOf(t).name == c.name).fold<int>(0, (a, t) => a + t.paise);
+      if (cs >= limit && fired.add('${c.name}:100')) out.add(('${c.name} limit crossed', 'Spent ${r(cs)} against a ${r(limit)} limit.'));
+    }
+    if (out.isEmpty) return;
+    await p.setStringList(key, fired.toList());
+    for (final a in out) {
+      _alert(a.$1, a.$2, icon: Icons.savings_rounded, tab: 0);
+    }
+  }
+
   // ------------------------------------------------------------ connection
   /// Firestore tells us when data comes from the local cache (no connection to the server).
   void _listenConnection() {
@@ -175,9 +295,15 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       await _local.initialize(
         settings: const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')),
         onDidReceiveNotificationResponse: (r) {
-          final t = int.tryParse(r.payload ?? '');
+          final parts = (r.payload ?? '').split('|'); // tab|notificationId|uid
+          if (r.actionId == 'mark_read') {
+            if (parts.length > 1 && parts[1].isNotEmpty && mounted) _markRead(parts[1]);
+            return;
+          }
+          final t = int.tryParse(parts.first);
           if (t != null && mounted) setState(() => _tab = t);
         },
+        onDidReceiveBackgroundNotificationResponse: notificationBackgroundHandler,
       );
       final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       await android?.createNotificationChannel(const AndroidNotificationChannel(
@@ -192,7 +318,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     } catch (_) {}
   }
 
-  void _alert(String title, String body, {IconData icon = Icons.notifications_active, int tab = 3}) {
+  void _alert(String title, String body, {IconData icon = Icons.notifications_active, int tab = 3, String? nid}) {
     // Real Android heads-up notification (drops from the top like WhatsApp), even while the app is open.
     () async {
       try {
@@ -203,7 +329,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
           id: DateTime.now().millisecondsSinceEpoch ~/ 1000 % 2147483647,
           title: title,
           body: body,
-          payload: '$tab',
+          payload: '$tab|${nid ?? ''}|${Db.uid}',
           notificationDetails: NotificationDetails(
             android: AndroidNotificationDetails(
               'payly_alerts_v2',
@@ -217,6 +343,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               styleInformation: BigTextStyleInformation(body),
               playSound: true,
               enableVibration: true,
+              actions: const [AndroidNotificationAction('mark_read', 'Mark as read', cancelNotification: true, showsUserInterface: false)],
             ),
           ),
         );
@@ -230,22 +357,16 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void _listenNotifications() {
     _subs.add(FirebaseFirestore.instance.collection('notifications').where('target', whereIn: ['all', Db.uid]).snapshots().listen((snap) async {
       final prefs = await SharedPreferences.getInstance();
-      final seen = prefs.getInt('notif_seen') ?? 0;
       _notifs
         ..clear()
         ..addEntries(snap.docs.map((d) => MapEntry(d.id, d.data())));
-      var unread = 0;
-      for (final n in _notifs.values) {
-        final ms = (n['ts'] as Timestamp?)?.millisecondsSinceEpoch ?? DateTime.now().millisecondsSinceEpoch;
-        if (ms > seen) unread++;
-      }
       if (!_firstNotif && (prefs.getBool('popups') ?? true)) {
         for (final c in snap.docChanges.where((c) => c.type == DocumentChangeType.added)) {
-          _alert(c.doc.data()?['title'] ?? 'Payly', c.doc.data()?['body'] ?? '');
+          _alert(c.doc.data()?['title'] ?? 'Payly', c.doc.data()?['body'] ?? '', nid: c.doc.id);
         }
       }
       _firstNotif = false;
-      if (mounted) setState(() => _unread = unread);
+      if (mounted) setState(_recount);
     }, onError: (_) {}));
   }
 
@@ -286,16 +407,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    BudgetStore.data.removeListener(_checkBudget);
+    BudgetStore.stop();
     for (final s in _subs) {
       s.cancel();
     }
     super.dispose();
-  }
-
-  Future<void> _markSeen() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('notif_seen', DateTime.now().millisecondsSinceEpoch);
-    if (mounted) setState(() => _unread = 0);
   }
 
   // ------------------------------------------------------------ UI
@@ -333,7 +450,14 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       HomeTab(onTab: (i) => setState(() => _tab = i)),
       const SafeArea(bottom: false, child: SearchTab()),
       const SizedBox(),
-      SafeArea(bottom: false, child: AlertsTab(items: _notifs.values.toList())),
+      SafeArea(bottom: false, child: AlertsTab(
+        items: [for (final e in _notifs.entries) if (!_delIds.contains(e.key)) {...e.value, 'id': e.key}],
+        readIds: _readIds,
+        onRead: _markRead,
+        onDelete: _deleteNotif,
+        onMarkAll: _markAllRead,
+        onClearAll: _clearAllNotifs,
+      )),
       const SafeArea(bottom: false, child: HistoryTab(embedded: true)),
     ];
 
@@ -348,7 +472,6 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               _tab = i;
               _visited.add(i);
             });
-            if (i == 3) _markSeen();
           },
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             Badge(isLabelVisible: badge > 0, label: Text('$badge'), child: Icon(sel ? on : off, size: 26, color: c)),

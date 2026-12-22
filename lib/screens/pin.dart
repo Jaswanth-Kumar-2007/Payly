@@ -7,6 +7,7 @@ import '../theme.dart';
 
 class Session {
   static String name = '';
+  static bool frozen = false; // set by an admin; blocks payments
   static int avatar = 0; // 0 = initial letter, 1.. = preset icon avatars
 }
 

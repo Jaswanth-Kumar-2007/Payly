@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { auth, db } from './firebase.js';
-import { AdminCtx } from './ui.jsx';
+import { AdminCtx, Icon, useToast } from './ui.jsx';
 import Dashboard from './views/Dashboard.jsx';
 import Users from './views/Users.jsx';
 import Txns from './views/Txns.jsx';
@@ -11,12 +11,12 @@ import Loans from './views/Loans.jsx';
 import Ledger from './views/Ledger.jsx';
 
 const TABS = [
-  ['dash', 'Dashboard', Dashboard],
-  ['users', 'Users & balance', Users],
-  ['txns', 'Transactions', Txns],
-  ['notify', 'Notifications', Notify],
-  ['loans', 'Loans', Loans],
-  ['ledger', 'Ledger check', Ledger],
+  ['dash', 'Dashboard', Dashboard, 'dash'],
+  ['users', 'Users & control', Users, 'users'],
+  ['txns', 'Transactions', Txns, 'swap'],
+  ['notify', 'Notifications', Notify, 'bell'],
+  ['loans', 'Loans', Loans, 'cash'],
+  ['ledger', 'Ledger check', Ledger, 'shield'],
 ];
 
 function Login({ error, setError }) {
@@ -58,6 +58,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [users, setUsers] = useState([]);
   const [tab, setTab] = useState('dash');
+  const [toastMsg, toast] = useToast();
 
   const loadUsers = useCallback(async () => {
     const [us, ws] = await Promise.all([getDocs(collection(db, 'users')), getDocs(collection(db, 'wallets'))]);
@@ -95,20 +96,32 @@ export default function App() {
   if (user === undefined) return <p style={{ padding: 24 }} className="mut">Loading…</p>;
   if (user === null) return <Login error={error} setError={setError} />;
 
-  const View = TABS.find((t) => t[0] === tab)[2];
+  const [, label, View] = TABS.find((t) => t[0] === tab);
   return (
-    <AdminCtx.Provider value={{ users, loadUsers }}>
-      <header>
-        <h1>Payly Admin</h1>
-        <span style={{ color: '#d9ccf5' }}>+91 {phone}</span>
-        <button className="btn sec sm" onClick={() => signOut(auth)}>Log out</button>
-      </header>
-      <nav>
-        {TABS.map(([k, label]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{label}</button>
-        ))}
-      </nav>
-      <main><View key={tab} /></main>
+    <AdminCtx.Provider value={{ users, loadUsers, toast }}>
+      <div className="app">
+        <aside>
+          <div className="brand">
+            <div className="logo">P</div>
+            <div><b>Payly Admin</b><span>Powered by KJK</span></div>
+          </div>
+          {TABS.map(([k, name, , icon]) => (
+            <button key={k} className={`nav ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>
+              <Icon name={icon} /> {name}
+            </button>
+          ))}
+          <div className="me">
+            <span className="mut" style={{ color: '#b9a6e8' }}>Signed in as</span>
+            <b>+91 {phone}</b>
+            <button className="btn sec sm" style={{ marginTop: 8, width: '100%' }} onClick={() => signOut(auth)}>Log out</button>
+          </div>
+        </aside>
+        <div className="content">
+          <div className="topbar"><h2>{label}</h2></div>
+          <main><View key={tab} /></main>
+        </div>
+      </div>
+      {toastMsg && <div className="toast">{toastMsg}</div>}
     </AdminCtx.Provider>
   );
 }

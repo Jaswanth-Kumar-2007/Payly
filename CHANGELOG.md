@@ -2,6 +2,22 @@
 
 All notable changes to Payly. Format based on [Keep a Changelog](https://keepachangelog.com), versions follow [SemVer](https://semver.org).
 
+## [1.0.1] - 2026-12-22
+
+### Added
+- **Notifications:** mark as read (tap, per-item menu, or *Mark all as read*), swipe or menu to delete, *Clear all*, unread dot and badge count. The Android notification has a **Mark as read** button.
+- **Budget alerts:** Payly notifies you once per month at 80% and 100% of your monthly budget, and when a category limit is crossed.
+- **Admin website:** new sidebar layout and dashboard (7-day volume chart, top balances); user search, filters and sorting; per-user **Manage** panel (rename, put account on hold / re-enable, reset UPI PIN, make or remove admin); CSV export for users and transactions; notification templates.
+- **Account hold:** admins can put an account on hold. It blocks payments only; receiving money and login still work.
+
+### Fixed
+- **Budget tracker** now saves on the phone first, so it works even offline or before the new rules are published, and syncs to the account when it can.
+- **Admin website** could not load previously sent notifications (rules blocked admins from listing them) and then stayed on "Loading". The rules now allow it and the page shows a clear message if loading fails.
+- Failed website loads (dashboard, transactions) now show a message instead of loading forever.
+
+### Upgrade notes
+- Publish the updated `firestore.rules` (admin read of notifications, account hold, budget settings).
+
 ## [1.0.0] - 2026-12-22
 
 First release.

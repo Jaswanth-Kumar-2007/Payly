@@ -15,6 +15,10 @@ Future<bool> confirmPayment(
   required bool wallet,
   int? balance,
 }) async {
+  if (Session.frozen) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Your account is on hold. Please contact support to make payments.')));
+    return false;
+  }
   final ok = await Navigator.push<bool>(
     context,
     MaterialPageRoute(builder: (_) => ConfirmPayScreen(paise: paise, toName: toName, toVpa: toVpa, note: note, wallet: wallet, balance: balance)),

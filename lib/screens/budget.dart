@@ -3,39 +3,40 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../budget_store.dart';
 import '../services.dart';
 import '../theme.dart';
 
 /// Spending categories, derived from each payment (no manual tagging needed).
-class _Cat {
+class BudgetCat {
   final String name;
   final IconData icon;
   final Color color;
-  const _Cat(this.name, this.icon, this.color);
+  const BudgetCat(this.name, this.icon, this.color);
 }
 
-const _cats = <_Cat>[
-  _Cat('Bills & recharge', Icons.receipt_long, Color(0xFF1E88E5)),
-  _Cat('Loans & EMI', Icons.payments, Color(0xFF6D4C41)),
-  _Cat('Insurance & investing', Icons.trending_up, Color(0xFF43A047)),
-  _Cat('Travel', Icons.directions_bus, Color(0xFF3949AB)),
-  _Cat('Sent to people', Icons.people_alt, Color(0xFFE8590C)),
-  _Cat('Other UPI apps', Icons.account_balance, Color(0xFF8E24AA)),
-  _Cat('Other', Icons.category, Color(0xFF78909C)),
+const kBudgetCats = <BudgetCat>[
+  BudgetCat('Bills & recharge', Icons.receipt_long, Color(0xFF1E88E5)),
+  BudgetCat('Loans & EMI', Icons.payments, Color(0xFF6D4C41)),
+  BudgetCat('Insurance & investing', Icons.trending_up, Color(0xFF43A047)),
+  BudgetCat('Travel', Icons.directions_bus, Color(0xFF3949AB)),
+  BudgetCat('Sent to people', Icons.people_alt, Color(0xFFE8590C)),
+  BudgetCat('Other UPI apps', Icons.account_balance, Color(0xFF8E24AA)),
+  BudgetCat('Other', Icons.category, Color(0xFF78909C)),
 ];
 
-_Cat _catOf(TxItem t) {
-  if (!t.virtual) return _cats[5];
+BudgetCat budgetCatOf(TxItem t) {
+  if (!t.virtual) return kBudgetCats[5];
   final s = (t.service ?? '').toLowerCase();
-  if (s.isEmpty) return _cats[4];
-  if (s.contains('loan')) return _cats[1];
-  if (s.contains('insur') || s.contains('fund')) return _cats[2];
-  if (s.contains('travel') || s.contains('flight') || s.contains('bus') || s.contains('train') || s.contains('movie')) return _cats[3];
-  if (s.contains('recharge') || s.contains('electric') || s.contains('gas') || s.contains('water') || s.contains('broadband') || s.contains('dth') || s.contains('fastag') || s.contains('bill')) return _cats[0];
-  return _cats[6];
+  if (s.isEmpty) return kBudgetCats[4];
+  if (s.contains('loan')) return kBudgetCats[1];
+  if (s.contains('insur') || s.contains('fund')) return kBudgetCats[2];
+  if (s.contains('travel') || s.contains('flight') || s.contains('bus') || s.contains('train') || s.contains('movie')) return kBudgetCats[3];
+  if (s.contains('recharge') || s.contains('electric') || s.contains('gas') || s.contains('water') || s.contains('broadband') || s.contains('dth') || s.contains('fastag') || s.contains('bill')) return kBudgetCats[0];
+  return kBudgetCats[6];
 }
 
-bool _isSpend(TxItem t) => t.isOut && t.direction == 'sent' && t.status == 'success' && t.ts != null;
+bool isBudgetSpend(TxItem t) => t.isOut && t.direction == 'sent' && t.status == 'success' && t.ts != null;
 
 String _r(int paise) => rupees(paise).replaceAll('.00', '');
 
@@ -49,6 +50,13 @@ class _BudgetScreenState extends State<BudgetScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
   bool get _isNow => _month.year == DateTime.now().year && _month.month == DateTime.now().month;
+
+  void _set({int? monthly, Map<String, int>? cats}) {
+    BudgetStore.save(monthly: monthly, cats: cats);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Budget saved. Payly will alert you at 80% and 100%.'), duration: Duration(seconds: 3)));
+  }
 
   Future<int?> _askAmount(String title, int current, {String hint = 'Amount in ₹'}) async {
     final c = TextEditingController(text: current > 0 ? (current ~/ 100).toString() : '');
@@ -82,19 +90,16 @@ class _BudgetScreenState extends State<BudgetScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Budget tracker')),
-      body: StreamBuilder<Map<String, dynamic>>(
-        stream: Db.budgetStream(),
-        builder: (context, bs) => StreamBuilder<List<TxItem>>(
+      body: ValueListenableBuilder<Map<String, dynamic>>(
+        valueListenable: BudgetStore.data,
+        builder: (context, _, _) => StreamBuilder<List<TxItem>>(
           stream: Db.transfersStream(),
           builder: (context, ts) => StreamBuilder<List<TxItem>>(
             stream: Db.externalStream(),
             builder: (context, es) {
               if (!ts.hasData && !es.hasData && !(ts.hasError || es.hasError)) return const PaylyLoader();
-              final all = <TxItem>[...(ts.data ?? <TxItem>[]), ...(es.data ?? <TxItem>[])].where(_isSpend).toList();
-              final budget = bs.data ?? {};
-              final monthly = ((budget['monthly'] ?? 0) as num).toInt();
-              final limits = <String, int>{for (final e in ((budget['cats'] ?? {}) as Map).entries) e.key as String: (e.value as num).toInt()};
-              return _body(all, monthly, limits);
+              final all = <TxItem>[...(ts.data ?? <TxItem>[]), ...(es.data ?? <TxItem>[])].where(isBudgetSpend).toList();
+              return _body(all, BudgetStore.monthly, BudgetStore.cats);
             },
           ),
         ),
@@ -106,9 +111,9 @@ class _BudgetScreenState extends State<BudgetScreen> {
     bool inMonth(TxItem t, DateTime m) => t.ts!.year == m.year && t.ts!.month == m.month;
     final mine = all.where((t) => inMonth(t, _month)).toList()..sort((a, b) => b.ts!.compareTo(a.ts!));
     final spent = mine.fold<int>(0, (a, t) => a + t.paise);
-    final byCat = <_Cat, int>{};
+    final byCat = <BudgetCat, int>{};
     for (final t in mine) {
-      byCat[_catOf(t)] = (byCat[_catOf(t)] ?? 0) + t.paise;
+      byCat[budgetCatOf(t)] = (byCat[budgetCatOf(t)] ?? 0) + t.paise;
     }
     final ratio = monthly > 0 ? spent / monthly : 0.0;
     final left = monthly - spent;
@@ -205,7 +210,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
           GestureDetector(
             onTap: () async {
               final v = await _askAmount('Monthly budget', monthly);
-              if (v != null) Db.saveBudget(monthly: v);
+              if (v != null) _set(monthly: v);
             },
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -230,13 +235,13 @@ class _BudgetScreenState extends State<BudgetScreen> {
           const SizedBox(height: 16),
           Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
             for (final v in [5000, 10000, 20000, 30000])
-              ActionChip(label: Text('₹${NumberFormat.decimalPattern('en_IN').format(v)}'), onPressed: () => Db.saveBudget(monthly: v * 100)),
+              ActionChip(label: Text('₹${NumberFormat.decimalPattern('en_IN').format(v)}'), onPressed: () => _set(monthly: v * 100)),
             ActionChip(
               avatar: const Icon(Icons.edit, size: 16),
               label: const Text('Custom'),
               onPressed: () async {
                 final v = await _askAmount('Monthly budget', 0);
-                if (v != null && v > 0) Db.saveBudget(monthly: v);
+                if (v != null && v > 0) _set(monthly: v);
               },
             ),
           ]),
@@ -259,8 +264,8 @@ class _BudgetScreenState extends State<BudgetScreen> {
   }
 
   // ---------------------------------------------------------------- categories
-  Widget _categories(Map<_Cat, int> byCat, int spent, Map<String, int> limits) {
-    final list = _cats.where((c) => (byCat[c] ?? 0) > 0 || (limits[c.name] ?? 0) > 0).toList()..sort((a, b) => (byCat[b] ?? 0).compareTo(byCat[a] ?? 0));
+  Widget _categories(Map<BudgetCat, int> byCat, int spent, Map<String, int> limits) {
+    final list = kBudgetCats.where((c) => (byCat[c] ?? 0) > 0 || (limits[c.name] ?? 0) > 0).toList()..sort((a, b) => (byCat[b] ?? 0).compareTo(byCat[a] ?? 0));
     if (list.isEmpty) {
       return Container(
         padding: const EdgeInsets.all(24),
@@ -287,7 +292,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
     );
   }
 
-  Widget _catRow(_Cat c, int amt, int total, int limit, Map<String, int> limits) {
+  Widget _catRow(BudgetCat c, int amt, int total, int limit, Map<String, int> limits) {
     final share = total > 0 ? amt / total : 0.0;
     final p = limit > 0 ? (amt / limit).clamp(0.0, 1.0) : share;
     final over = limit > 0 && amt > limit;
@@ -295,7 +300,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
       borderRadius: BorderRadius.circular(14),
       onTap: () async {
         final v = await _askAmount('${c.name} limit', limit, hint: 'Monthly limit in ₹');
-        if (v != null) Db.saveBudget(cats: {...limits, c.name: v});
+        if (v != null) _set(cats: {...limits, c.name: v});
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -385,9 +390,9 @@ class _BudgetScreenState extends State<BudgetScreen> {
       child: Column(children: [
         for (final t in top.take(5))
           ListTile(
-            leading: IconBadge(_catOf(t).icon, _catOf(t).color, size: 40),
+            leading: IconBadge(budgetCatOf(t).icon, budgetCatOf(t).color, size: 40),
             title: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
-            subtitle: Text('${_catOf(t).name} • ${DateFormat('dd MMM').format(t.ts!)}', style: const TextStyle(fontSize: 12)),
+            subtitle: Text('${budgetCatOf(t).name} • ${DateFormat('dd MMM').format(t.ts!)}', style: const TextStyle(fontSize: 12)),
             trailing: Text(_r(t.paise), style: const TextStyle(fontWeight: FontWeight.w800)),
           ),
       ]),
