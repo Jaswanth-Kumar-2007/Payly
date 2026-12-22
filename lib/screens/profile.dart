@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../upi.dart';
 import '../widgets.dart';
 import 'admin.dart';
+import 'budget.dart';
 import 'pin.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -165,6 +166,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
         const _Header('Settings'),
+        _tile(Icons.savings_rounded, 'Budget tracker', () => _push(const BudgetScreen()), color: const Color(0xFF00A86B)),
         _tile(Icons.tune, 'Preferences', () => _push(const PreferencesScreen())),
         _tile(Icons.security, 'Security', () => _push(const SecurityScreen())),
         _tile(Icons.support_agent, 'Help & support', () => showDialog(

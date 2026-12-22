@@ -248,6 +248,15 @@ class Db {
 
   static void deleteExternal(String ref) => extTxns.doc(ref).delete().catchError((_) {});
 
+  // ---------- budget tracker ----------
+  static DocumentReference<Map<String, dynamic>> get budgetDoc => userDoc.collection('settings').doc('budget');
+  static Stream<Map<String, dynamic>> budgetStream() => budgetDoc.snapshots().map((d) => d.data() ?? {});
+
+  /// [monthly] and [cats] values are in paise; 0 / missing = no limit.
+  static void saveBudget({int? monthly, Map<String, int>? cats}) {
+    budgetDoc.set({'monthly': ?monthly, 'cats': ?cats, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true)).catchError((_) {});
+  }
+
   // ---------- cashback rewards (recorded per payment; shown in Offers & rewards) ----------
   static CollectionReference<Map<String, dynamic>> get rewards => userDoc.collection('rewards');
 

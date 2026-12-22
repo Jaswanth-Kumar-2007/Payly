@@ -7,6 +7,7 @@ import '../services.dart';
 import '../theme.dart';
 import '../upi.dart';
 import '../widgets.dart';
+import 'budget.dart';
 import 'my_qr.dart';
 import 'pay.dart';
 import 'pin.dart';
@@ -340,6 +341,7 @@ class _HomeTabState extends State<HomeTab> {
       SizedBox(
         height: 98,
         child: ListView(scrollDirection: Axis.horizontal, children: [
+          item(Icons.savings_rounded, const Color(0xFF00A86B), 'Budget\ntracker', () => _push(const BudgetScreen())),
           item(Icons.account_balance_wallet, const Color(0xFF6D4C41), 'Loans', () => _push(const LoansScreen())),
           item(Icons.health_and_safety, const Color(0xFFE53935), 'Insurance', () => _push(const ProductsScreen(service: 'Insurance'))),
           item(Icons.trending_up, const Color(0xFF43A047), 'Mutual funds', () => _push(const ProductsScreen(service: 'Mutual funds'))),

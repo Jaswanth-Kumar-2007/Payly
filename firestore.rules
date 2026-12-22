@@ -33,6 +33,11 @@ service cloud.firestore {
         allow write: if request.auth.uid == uid;
       }
 
+      // Personal settings (budget limits): private to the user.
+      match /settings/{id} {
+        allow read, write: if request.auth.uid == uid;
+      }
+
       // Cashback rewards: one record per payment (doc id = txn id), create-only, small fixed range.
       match /rewards/{id} {
         allow read: if request.auth.uid == uid || isAdmin();
