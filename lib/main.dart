@@ -14,6 +14,23 @@ import 'theme.dart';
 
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 final navKey = GlobalKey<NavigatorState>();
+const kAppVersion = '2.0.0';
+
+/// True while a logout is in progress: the signed-in UI is torn down BEFORE the session ends,
+/// so no screen ever touches a signed-out account (that caused "something went wrong" on logout).
+final loggingOut = ValueNotifier<bool>(false);
+
+Future<void> appLogout() async {
+  if (loggingOut.value) return;
+  navKey.currentState?.popUntil((r) => r.isFirst);
+  loggingOut.value = true;
+  await Future<void>.delayed(const Duration(milliseconds: 250));
+  try {
+    await FirebaseAuth.instance.signOut();
+  } catch (_) {}
+  // Safety net: if no sign-out event arrives, don't stay on the loader.
+  Future<void>.delayed(const Duration(seconds: 3), () => loggingOut.value = false);
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -84,7 +101,13 @@ class _AuthGateState extends State<AuthGate> {
     super.initState();
     _sub = FirebaseAuth.instance.userChanges().listen((u) {
       _debounce?.cancel();
+      if (u == null && loggingOut.value) {
+        loggingOut.value = false;
+        if (mounted) setState(() { _user = null; _ready = true; });
+        return;
+      }
       if (u != null) {
+        loggingOut.value = false;
         if (mounted) setState(() { _user = u; _ready = true; });
       } else {
         _debounce = Timer(const Duration(milliseconds: 1500), () {
@@ -103,7 +126,13 @@ class _AuthGateState extends State<AuthGate> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_ready && _user == null) return const Scaffold(body: PaylyLoader(label: 'Loading…'));
-    return _user == null ? const LoginScreen() : const Shell();
+    return ValueListenableBuilder<bool>(
+      valueListenable: loggingOut,
+      builder: (context, out, _) {
+        if (out) return const Scaffold(body: PaylyLoader(label: 'Logging out…'));
+        if (!_ready && _user == null) return const Scaffold(body: PaylyLoader(label: 'Loading…'));
+        return _user == null ? const LoginScreen() : const Shell();
+      },
+    );
   }
 }

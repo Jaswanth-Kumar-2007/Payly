@@ -71,7 +71,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // The Android "Mark as read" button runs in a background isolate, so re-read the saved state while the app is open.
     _readPoll = Timer.periodic(const Duration(seconds: 2), (_) {
-      if (_ready && !_paused) _loadNotifState(onlyIfChanged: true);
+      if (_ready && !loggingOut.value && FirebaseAuth.instance.currentUser != null) _loadNotifState(onlyIfChanged: true);
     });
     _boot();
   }
@@ -249,7 +249,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       }
       if (s.data()?['device'] != mine) {
         messengerKey.currentState?.showSnackBar(const SnackBar(content: Text('You were logged out because your account was opened on another device.'), duration: Duration(seconds: 6)));
-        await FirebaseAuth.instance.signOut();
+        await appLogout();
       }
     }, onError: (_) {}));
   }
@@ -492,7 +492,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
                 },
                 child: const Text('Try again'),
               ),
-              TextButton(onPressed: () => FirebaseAuth.instance.signOut(), child: const Text('Log out')),
+              TextButton(onPressed: appLogout, child: const Text('Log out')),
             ]),
           ),
         ),

@@ -115,7 +115,7 @@ class _SendMoneyScreenState extends State<SendMoneyScreen> {
       _pay(c.vpa, name);
       return;
     }
-    Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(otherUid: uid!, otherName: name, otherVpa: c.vpa.isEmpty ? '${name}@$kHandle' : c.vpa)));
+    Navigator.push(context, MaterialPageRoute(builder: (_) => ChatScreen(otherUid: uid!, otherName: name, otherVpa: c.vpa.isEmpty ? '$name@$kHandle' : c.vpa)));
   }
 
   @override

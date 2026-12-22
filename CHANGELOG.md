@@ -2,6 +2,19 @@
 
 All notable changes to Payly. Format based on [Keep a Changelog](https://keepachangelog.com), versions follow [SemVer](https://semver.org).
 
+## [2.0.0] - 2026-12-22
+
+Production release. Rolls up 1.0.2 and 1.0.3 and fixes the remaining issues.
+
+### Fixed
+- **Log out** no longer shows "Something went wrong". The signed-in screens are closed before the session ends, so nothing touches a signed-out account.
+- **Mark as read on the Android notification** now works. The notification-button receiver was never registered in `AndroidManifest.xml`, so taps were ignored; it is now declared, and keep rules were added for release builds. Alerts also refreshes even while the notification shade is open.
+- Version shown in *About Payly* is now correct.
+
+### Upgrade notes
+- Publish the updated `firestore.rules` (cashback credit) if you have not already.
+- Install over 1.0.x (same signing key, data is kept).
+
 ## [1.0.3] - 2026-12-22
 
 ### Fixed

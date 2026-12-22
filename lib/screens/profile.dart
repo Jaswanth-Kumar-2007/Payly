@@ -1,5 +1,4 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -180,7 +179,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _tile(Icons.info_outline, 'About Payly', () => showAboutDialog(
               context: context,
               applicationName: 'Payly',
-              applicationVersion: '1.0.0',
+              applicationVersion: kAppVersion,
               applicationLegalese: 'Powered by KJK\nWallet balance is managed by the Payly admin.',
             )),
         if (_admin) _tile(Icons.admin_panel_settings, 'Admin panel', () => _push(const AdminScreen()), color: Colors.deepPurple),
@@ -188,10 +187,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ListTile(
           leading: const Icon(Icons.logout, color: Colors.red),
           title: const Text('Log out', style: TextStyle(color: Colors.red)),
-          onTap: () async {
-            Navigator.popUntil(context, (r) => r.isFirst);
-            await FirebaseAuth.instance.signOut();
-          },
+          onTap: appLogout,
         ),
         const SizedBox(height: 24),
       ]),
