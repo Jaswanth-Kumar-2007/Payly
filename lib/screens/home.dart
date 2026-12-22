@@ -36,7 +36,7 @@ class _HomeTabState extends State<HomeTab> {
   bool _more = false;
 
   void _push(Widget w) => Navigator.push(context, MaterialPageRoute(builder: (_) => w));
-  void _service(String key) => _push(ServicePayScreen(spec: kServices[key]!));
+  void _service(String key) => _push(key == 'loan' ? const LoansScreen() : ServicePayScreen(spec: kServices[key]!));
 
   Future<void> _checkBalance() => showBalance(context);
 

@@ -71,6 +71,8 @@ Future<void> runVirtualPayment(
   required String provider,
   required String detail,
   required String resultTitle,
+  String? loanId,
+  bool closesLoan = false,
 }) async {
   final bal = await Db.balance();
   if (!context.mounted) return;
@@ -81,7 +83,7 @@ Future<void> runVirtualPayment(
   if (!await confirmPayment(context, paise: paise, toName: resultTitle, toVpa: provider.isEmpty ? 'service@$kHandle' : provider, note: detail, wallet: true, balance: bal) || !context.mounted) return;
   if (!await authorizeWithPin(context) || !context.mounted) return;
   try {
-    final tid = await Db.payService(paise: paise, service: service, provider: provider, detail: detail);
+    final tid = await Db.payService(paise: paise, service: service, provider: provider, detail: detail, loanId: loanId, closesLoan: closesLoan);
     if (!context.mounted) return;
     Navigator.pushReplacement(
         context,
@@ -251,6 +253,83 @@ class _LoansScreenState extends State<LoansScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Loan application sent to admin for approval')));
   }
 
+  Widget _loanCard(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data();
+    final status = (d['status'] ?? 'pending') as String;
+    final emi = (d['emi'] ?? 0) as int;
+    final months = (d['months'] ?? 0) as int;
+    final total = emi * months;
+    final paid = ((d['paid'] ?? 0) as num).toInt();
+    final left = (total - paid).clamp(0, total);
+    final active = status == 'approved' && left > 0;
+    final color = status == 'approved' ? Colors.green : (status == 'closed' ? Colors.blueGrey : (status == 'rejected' ? Colors.red : Colors.orange));
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            IconBadge(status == 'approved' ? Icons.check_circle : (status == 'closed' ? Icons.verified : (status == 'rejected' ? Icons.cancel : Icons.hourglass_top)), color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(rupees(d['amount']), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
+                Text('$months months • EMI ${rupees(emi)}', style: const TextStyle(color: Colors.grey, fontSize: 13)),
+              ]),
+            ),
+            Text(status.toUpperCase(), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: color)),
+          ]),
+          if (status == 'approved' || status == 'closed') ...[
+            const SizedBox(height: 12),
+            ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: total == 0 ? 0 : paid / total, minHeight: 8, color: Colors.green)),
+            const SizedBox(height: 6),
+            Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+              Text('Repaid ${rupees(paid)}', style: const TextStyle(fontSize: 12.5)),
+              Text(left == 0 ? 'Fully repaid' : 'Outstanding ${rupees(left)}', style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            ]),
+          ],
+          if (active) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: FilledButton(onPressed: () => _repay(doc.id, left < emi ? left : emi, left, total), child: Text('Pay EMI ${rupees(left < emi ? left : emi)}'))),
+              const SizedBox(width: 8),
+              OutlinedButton(onPressed: () => _repayOther(doc.id, left, total), child: const Text('Other amount')),
+            ]),
+          ],
+        ]),
+      ),
+    );
+  }
+
+  Future<void> _repay(String loanId, int paise, int left, int total) => runVirtualPayment(context,
+      paise: paise,
+      service: 'Loan repayment',
+      provider: 'KJK Loans',
+      detail: 'Loan ${loanId.substring(0, 6).toUpperCase()}',
+      resultTitle: 'Loan repayment • KJK Loans',
+      loanId: loanId,
+      closesLoan: paise >= left);
+
+  Future<void> _repayOther(String loanId, int left, int total) async {
+    final c = TextEditingController();
+    final v = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Repay amount'),
+        content: TextField(controller: c, autofocus: true, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: InputDecoration(prefixText: '₹ ', helperText: 'Outstanding ${rupees(left)}')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, ((double.tryParse(c.text.trim()) ?? 0) * 100).round()), child: const Text('Continue')),
+        ],
+      ),
+    );
+    if (v == null || !mounted) return;
+    if (v <= 0 || v > left) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(v <= 0 ? 'Enter a valid amount' : 'You only owe ${rupees(left)}')));
+      return;
+    }
+    await _repay(loanId, v, left, total);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -283,21 +362,7 @@ class _LoansScreenState extends State<LoansScreen> {
             final docs = snap.data?.docs ?? [];
             if (docs.isEmpty) return const Padding(padding: EdgeInsets.all(8), child: Text('No applications yet', style: TextStyle(color: Colors.grey)));
             return Column(children: [
-              for (final d in docs)
-                Card(
-                  child: ListTile(
-                    leading: IconBadge(d['status'] == 'approved' ? Icons.check_circle : (d['status'] == 'rejected' ? Icons.cancel : Icons.hourglass_top),
-                        d['status'] == 'approved' ? Colors.green : (d['status'] == 'rejected' ? Colors.red : Colors.orange)),
-                    title: Text(rupees(d['amount'])),
-                    subtitle: Text('${d['months']} months • EMI ${rupees(d['emi'])}'),
-                    trailing: Text('${d['status']}'.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                  ),
-                ),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ServicePayScreen(spec: _loanSpec))),
-                icon: const Icon(Icons.payments),
-                label: const Text('Repay EMI'),
-              ),
+              for (final d in docs) _loanCard(d),
             ]);
           },
         ),
@@ -306,7 +371,7 @@ class _LoansScreenState extends State<LoansScreen> {
   }
 }
 
-const _loanSpec = ServiceSpec('Loan repayment', Icons.payments, Color(0xFF6D4C41), ['KJK Loans'], 'Loan account number');
+
 
 // ------------------------------------------------------- insurance & mutual funds
 

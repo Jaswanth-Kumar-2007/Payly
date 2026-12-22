@@ -10,6 +10,7 @@ First production release. Includes everything from 1.0.2 and 1.0.3.
 
 ## Fixes
 - Logging out no longer shows an error.
+- **Loan repayment** works: pay your EMI or any amount, see repaid and outstanding, and the loan closes when fully repaid.
 - Mark as read on the notification now works in the release app.
 
 ## Install / update

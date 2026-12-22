@@ -9,10 +9,11 @@ Production release. Rolls up 1.0.2 and 1.0.3 and fixes the remaining issues.
 ### Fixed
 - **Log out** no longer shows "Something went wrong". The signed-in screens are closed before the session ends, so nothing touches a signed-out account.
 - **Mark as read on the Android notification** now works. The notification-button receiver was never registered in `AndroidManifest.xml`, so taps were ignored; it is now declared, and keep rules were added for release builds. Alerts also refreshes even while the notification shade is open.
+- **Loan repayment** now works against your actual loan: *Pay EMI* or *Other amount* on each approved loan, with a progress bar, repaid and outstanding amounts; the loan closes when fully repaid. Previously repayment was a generic bill payment that never reduced the loan.
 - Version shown in *About Payly* is now correct.
 
 ### Upgrade notes
-- Publish the updated `firestore.rules` (cashback credit) if you have not already.
+- Publish the updated `firestore.rules` (cashback credit and loan repayment).
 - Install over 1.0.x (same signing key, data is kept).
 
 ## [1.0.3] - 2026-12-22

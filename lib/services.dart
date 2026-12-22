@@ -320,7 +320,7 @@ class Db {
 
   // ---------- virtual services (recharge, bills, bookings...) ----------
   /// Debits the wallet for a virtual service. No real-world payment is made.
-  static Future<String> payService({required int paise, required String service, required String provider, required String detail}) async {
+  static Future<String> payService({required int paise, required String service, required String provider, required String detail, String? loanId, bool closesLoan = false}) async {
     await ensureOnline();
     final ref = fs.collection('transfers').doc();
     final prev = await _sentHash();
@@ -342,6 +342,10 @@ class Db {
       'ts': FieldValue.serverTimestamp(),
     });
     b.update(walletDoc, {'balance': FieldValue.increment(-paise), 'lastTid': ref.id, 'sentHash': hash});
+    if (loanId != null) {
+      // Loan repayment: reduces the outstanding amount in the same atomic write (rules verify it matches the payment).
+      b.update(fs.collection('loans').doc(loanId), {'paid': FieldValue.increment(paise), 'lastRepayTid': ref.id, if (closesLoan) 'status': 'closed'});
+    }
     await b.commit();
     return ref.id;
   }

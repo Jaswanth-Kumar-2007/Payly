@@ -156,7 +156,22 @@ service cloud.firestore {
     match /loans/{id} {
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending';
       allow read: if signedIn() && (resource.data.uid == request.auth.uid || isAdmin());
-      allow update: if isAdmin();
+      allow update: if isAdmin() || loanRepayment();
+    }
+
+    // The borrower can only add a repayment: `paid` rises by exactly the amount of a loan-repayment
+    // payment made in the same write, and never beyond EMI x months. A fully repaid loan becomes 'closed'.
+    function loanRepayment() {
+      let d = request.resource.data;
+      let old = resource.data;
+      let t = getAfter(/databases/$(db)/documents/transfers/$(d.lastRepayTid)).data;
+      let total = old.emi * old.months;
+      return signedIn() && old.uid == request.auth.uid && old.status == 'approved'
+        && d.diff(old).affectedKeys().hasOnly(['paid', 'lastRepayTid', 'status'])
+        && t.type == 'service' && t['service'] == 'Loan repayment' && t.from == request.auth.uid
+        && d.paid - old.get('paid', 0) == t.amount
+        && d.paid <= total
+        && (d.status == 'approved' || (d.status == 'closed' && d.paid >= total));
     }
 
     match /notifications/{id} {

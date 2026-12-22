@@ -176,7 +176,7 @@ class _SearchTabState extends State<SearchTab> {
             for (final e in svc)
               InkWell(
                 borderRadius: BorderRadius.circular(16),
-                onTap: () => _push(ServicePayScreen(spec: e.value)),
+                onTap: () => _push(e.key == 'loan' ? const LoansScreen() : ServicePayScreen(spec: e.value)),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   IconBadge(e.value.icon, e.value.color, size: 52),
                   const SizedBox(height: 6),
