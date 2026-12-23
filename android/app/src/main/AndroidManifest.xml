@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <queries>
+        <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="upi" android:host="pay"/></intent>
         <intent><action android:name="android.intent.action.VIEW"/><data android:scheme="upi"/></intent>
     </queries>
     <application

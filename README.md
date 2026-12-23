@@ -10,6 +10,8 @@
   <img src="https://img.shields.io/badge/React-20232A?logo=react&logoColor=61DAFB" alt="React">
   <img src="https://img.shields.io/badge/Vite-646CFF?logo=vite&logoColor=white" alt="Vite">
   <img src="https://img.shields.io/badge/Kotlin-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin">
+  <img src="https://img.shields.io/badge/Socket.IO-010101?logo=socketdotio&logoColor=white" alt="Socket.IO">
+  <img src="https://img.shields.io/badge/Node.js-339933?logo=nodedotjs&logoColor=white" alt="Node.js">
 </p>
 
 # Payly
@@ -29,9 +31,9 @@ Allow *Install unknown apps* for your browser or file manager, then open the fil
 | **Wallet payments** | Pay other Payly users (`number@kjk`) with a 4-digit UPI PIN. Atomic, rule-checked transfers. |
 | **Swipe to pay** | Review amount, sender and receiver, then swipe to confirm. |
 | **Scan & pay** | Any standard UPI QR. Share your own QR as an image. |
-| **Other UPI apps** | Hands off to your UPI app, records the result or keeps it *Pending* until you confirm. |
+| **Other UPI apps** | Pick PhonePe, Paytm, Navi, Google Pay, BHIM ... from the apps on your phone; Payly opens that app directly, records the result or keeps it *Pending* until you confirm. |
 | **Budget tracker** | Monthly budget, category limits, safe-to-spend per day, 6-month chart. |
-| **Chat** | Real-time chat with payment bubbles; group expense splitter. |
+| **Chat** | Real-time chat over Socket.IO (instant delivery, typing, online status) with payment bubbles; falls back to Firestore if the chat server is off. Group expense splitter. |
 | **Rewards** | Random cashback on wallet payments of ₹10+. |
 | **Security** | One device per account, optional fingerprint/face lock, tamper-evident ledger. |
 | **Look** | Light / dark / system theme, floating nav, heads-up notifications. |
@@ -51,7 +53,8 @@ Allow *Install unknown apps* for your browser or file manager, then open the fil
 ## Project layout
 
 ```
-lib/         Flutter app (screens, services, theme)
+lib/         Flutter app (screens, services, theme, chat_socket.dart)
+chat-server/ Node.js + Socket.IO real-time chat server (Firebase sign-in, stores messages in Firestore)
 android/     Android project (Kotlin handler for UPI app results)
 website/     React + Vite admin console
 firestore.rules   Firestore security rules (tested on the emulator)
@@ -87,6 +90,32 @@ npm run build      # production build in website/dist
 Deploy: push the repo to GitHub → Vercel → **Add New Project** → import it → set **Root Directory** to `website`
 (Framework: Vite is auto-detected). Optional env vars (see `website/.env.example`): `VITE_FIREBASE_*`.
 After deploy: Firebase console → Authentication → Settings → **Authorized domains** → add your `*.vercel.app` domain.
+
+## Real-time chat server (Socket.IO)
+Chat messages are pushed instantly through a small Node server in `chat-server/`. Firestore stays the store and the fallback:
+if the server is off or asleep, the app writes messages to Firestore directly, so nothing is lost.
+
+```mermaid
+sequenceDiagram
+  participant A as Your phone
+  participant S as Chat server (Socket.IO)
+  participant F as Firestore
+  participant B as Friend's phone
+  A->>S: connect with Firebase ID token
+  S->>S: verify token
+  A->>S: send {to, text}
+  S->>F: save message (Admin SDK)
+  S-->>B: message (instant)
+  S-->>A: ack + echo
+  B->>S: typing / online status events
+  Note over A,F: Server unreachable: the app writes to Firestore, the friend's Firestore listener shows it
+```
+
+1. Run it: `cd chat-server && npm install && FIREBASE_SERVICE_ACCOUNT='<service account JSON or base64>' npm start`
+   (Firebase console > Project settings > Service accounts > Generate new private key. Never commit that file.)
+2. Free hosting: Render (`chat-server/render.yaml`), Railway or Fly.io. Health check: `/health`. A free instance sleeps when idle, so the first message after a long pause may go through Firestore.
+3. Build the app pointing at it: `flutter build apk --release --dart-define=CHAT_URL=https://your-chat-server.onrender.com`
+4. Local test without Firebase: `cd chat-server && npm test` (runs the server in a dev mode and checks delivery, typing, online status and bad tokens).
 
 ## 4. Release build of the app
 1. Create a keystore (keep it safe, never commit it):
@@ -124,10 +153,11 @@ The `apk/` folder is where release APKs are kept.
 
 ## Payments to other UPI apps
 
-Payly hands the payment to the user's UPI app and waits for its result. Apps that return a status
+Payly lists the UPI apps installed on the phone (PhonePe, Paytm, Navi, Google Pay, BHIM ...), opens the one you tap directly (no system chooser, which can lose the result) and waits for its result. Apps that return a status
 (`SUCCESS`/`FAILURE`) are recorded automatically. Some apps (PhonePe often) return nothing:
 the payment is saved first as **Pending**, the user is asked to confirm, and a pending payment can be
-resolved later from the transaction detail screen (with an optional UTR). Payly cannot see payments
+resolved later from the transaction detail screen (with an optional UTR).
+Links follow the NPCI format: values are percent-encoded (`%20`, never `+`), the note is cut to 50 characters, a person-to-person payment carries no invented reference, and merchant QR codes are passed on exactly as scanned (`mc`, `tr`, `sign` ...). Some apps limit payments started by other apps; if one refuses, try another from the picker. Payly cannot see payments
 made inside other apps on its own; there is no public API for that.
 
 ## Cashback

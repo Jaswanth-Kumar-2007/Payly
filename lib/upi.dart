@@ -10,7 +10,14 @@ class UpiPayee {
   final double? amount; // am
   final String? note; // tn
 
-  const UpiPayee({required this.vpa, required this.name, this.amount, this.note});
+  /// Other parameters of a scanned QR (mc, tr, tid, url, mode, orgid, sign ...). Merchant QR codes can be signed,
+  /// so they are passed to the UPI app exactly as scanned.
+  final Map<String, String> extra;
+
+  const UpiPayee({required this.vpa, required this.name, this.amount, this.note, this.extra = const {}});
+
+  /// A merchant QR carries a merchant code. Those payments must keep the QR's own reference.
+  bool get isMerchant => (extra['mc'] ?? '').isNotEmpty || (extra['sign'] ?? '').isNotEmpty;
 
   /// Returns null if [raw] is not a valid UPI payment link.
   static UpiPayee? parse(String raw) {
@@ -19,11 +26,13 @@ class UpiPayee {
     final q = uri.queryParameters;
     final pa = q['pa'];
     if (pa == null || !isValidVpa(pa)) return null;
+    const keep = {'mc', 'tr', 'tid', 'url', 'mode', 'orgid', 'sign', 'purpose', 'cu'};
     return UpiPayee(
-      vpa: pa,
+      vpa: pa.trim(),
       name: (q['pn'] ?? pa).trim(),
       amount: double.tryParse(q['am'] ?? ''),
       note: q['tn'],
+      extra: {for (final e in q.entries) if (keep.contains(e.key.toLowerCase()) && e.value.isNotEmpty) e.key.toLowerCase(): e.value},
     );
   }
 
@@ -31,22 +40,32 @@ class UpiPayee {
   static bool isValidVpa(String v) => _vpaRe.hasMatch(v);
 }
 
+/// Builds the standard NPCI deep link. Values are percent-encoded (a space is %20, never "+": several apps
+/// show a "+" literally or reject the request). The note is cut to 50 characters, the NPCI limit.
+/// [txnRef] is added only for merchant payments; a made-up reference on a person-to-person payment makes
+/// some apps (Paytm, BHIM, Navi) refuse it.
 String buildUpiUri({
   required String vpa,
   required String name,
   double? amount,
   String? note,
   String? txnRef,
+  Map<String, String> extra = const {},
 }) {
-  final params = <String, String>{
-    'pa': vpa,
-    'pn': name,
-    'am': ?amount?.toStringAsFixed(2),
-    'cu': 'INR',
-    if (note != null && note.isNotEmpty) 'tn': note,
-    'tr': ?txnRef,
-  };
-  return Uri(scheme: 'upi', host: 'pay', queryParameters: params).toString();
+  String enc(String v) => Uri.encodeComponent(v);
+  final n = (note ?? '').trim();
+  final tn = n.runes.length > 50 ? String.fromCharCodes(n.runes.take(50)) : n;
+  final p = <String>[
+    'pa=${vpa.trim()}',
+    'pn=${enc(name.trim().isEmpty ? vpa.trim() : name.trim())}',
+    if (amount != null && amount > 0) 'am=${amount.toStringAsFixed(2)}',
+    'cu=INR',
+    if (tn.isNotEmpty) 'tn=${enc(tn)}',
+    if (txnRef != null && txnRef.isNotEmpty) 'tr=${enc(txnRef)}',
+    for (final e in extra.entries)
+      if (!const {'pa', 'pn', 'am', 'cu', 'tn', 'tr'}.contains(e.key)) '${e.key}=${enc(e.value)}',
+  ];
+  return 'upi://pay?${p.join('&')}';
 }
 
 /// Remembers names learned from scanned QR codes, so typing the same UPI ID later shows the name.

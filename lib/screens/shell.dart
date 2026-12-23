@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../budget_store.dart';
 import '../main.dart';
+import '../chat_socket.dart';
 import '../services.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -73,6 +74,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     _readPoll = Timer.periodic(const Duration(seconds: 2), (_) {
       if (_ready && !loggingOut.value && FirebaseAuth.instance.currentUser != null) _loadNotifState(onlyIfChanged: true);
     });
+    ChatSocket.I.connect();
     _boot();
   }
 
@@ -462,6 +464,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _readPoll?.cancel();
+    ChatSocket.I.disconnect();
     BudgetStore.data.removeListener(_checkBudget);
     BudgetStore.stop();
     for (final s in _subs) {

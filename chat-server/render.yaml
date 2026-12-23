@@ -1,0 +1,13 @@
+# Render blueprint (free web service). Set FIREBASE_SERVICE_ACCOUNT in the dashboard; never commit it.
+services:
+  - type: web
+    name: payly-chat
+    runtime: node
+    plan: free
+    rootDir: chat-server
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false

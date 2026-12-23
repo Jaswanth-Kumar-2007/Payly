@@ -13,6 +13,7 @@ import '../upi.dart';
 import '../upi_launcher.dart';
 import '../widgets.dart';
 import 'confirm.dart';
+import 'upi_picker.dart';
 import 'history.dart';
 import 'tx_detail.dart';
 import 'pin.dart';
@@ -261,15 +262,21 @@ class _PayScreenState extends State<PayScreen> {
   }
 
   Future<void> _payExternal() async {
+    final chosen = await pickUpiApp(context, amountText: rupees(_paise), toName: widget.payee.name);
+    if (!mounted) return;
+    if (chosen.noApps) return _toast('No UPI app found on this device');
+    if (chosen.app == null) return; // user closed the picker: nothing was sent
     final ref = 'PLY${DateTime.now().millisecondsSinceEpoch}';
-    final uri = buildUpiUri(vpa: widget.payee.vpa, name: widget.payee.name, amount: _paise / 100, note: _note, txnRef: ref);
+    // Merchant QR codes keep their own reference and signed parameters; person-to-person gets no reference at all.
+    final p = widget.payee;
+    final uri = buildUpiUri(vpa: p.vpa, name: p.name, amount: _paise / 100, note: _note, txnRef: p.extra['tr'] ?? (p.isMerchant ? ref : null), extra: p.extra);
     // Saved first (locally, even offline), so the payment is never lost if the app is closed or the UPI app gives no result.
     Db.addExternal(vpa: widget.payee.vpa, name: widget.payee.name, paise: _paise, note: _note, status: 'pending', ref: ref);
-    final res = await UpiLauncher.pay(uri);
+    final res = await UpiLauncher.pay(uri, package: chosen.app!.package);
     if (!mounted) return;
     if (res.outcome == UpiOutcome.noApp) {
       Db.deleteExternal(ref);
-      return _toast('No UPI app found on this device');
+      return _toast('Could not open ${chosen.app!.label}');
     }
     var status = 'pending';
     var utr = res.txnId;
@@ -287,7 +294,7 @@ class _PayScreenState extends State<PayScreen> {
           builder: (ctx) => AlertDialog(
             title: const Text('Did the payment go through?'),
             content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${rupees(_paise)} to ${widget.payee.name}. Your UPI app did not tell Payly the result, so please check its history or your SMS.'),
+              Text('${rupees(_paise)} to ${widget.payee.name}. ${chosen.app!.label} did not tell Payly the result, so please check its history or your SMS.'),
               const SizedBox(height: 12),
               TextField(controller: c, decoration: const InputDecoration(labelText: 'UPI reference / UTR (optional)', isDense: true)),
             ]),
