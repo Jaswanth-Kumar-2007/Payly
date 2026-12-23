@@ -272,7 +272,7 @@ class _PayScreenState extends State<PayScreen> {
     final uri = buildUpiUri(vpa: p.vpa, name: p.name, amount: _paise / 100, note: _note, txnRef: p.extra['tr'] ?? (p.isMerchant ? ref : null), extra: p.extra);
     // Saved first (locally, even offline), so the payment is never lost if the app is closed or the UPI app gives no result.
     Db.addExternal(vpa: widget.payee.vpa, name: widget.payee.name, paise: _paise, note: _note, status: 'pending', ref: ref);
-    final res = await UpiLauncher.pay(uri, package: chosen.app!.package);
+    var res = await UpiLauncher.pay(uri, package: chosen.app!.package);
     if (!mounted) return;
     if (res.outcome == UpiOutcome.noApp) {
       Db.deleteExternal(ref);
@@ -280,33 +280,54 @@ class _PayScreenState extends State<PayScreen> {
     }
     var status = 'pending';
     var utr = res.txnId;
-    switch (res.outcome) {
-      case UpiOutcome.success:
+    var triedPlain = false;
+    while (true) {
+      if (res.outcome == UpiOutcome.success) {
         status = 'success';
-      case UpiOutcome.failure:
-        status = 'failed';
-      default:
-        // The UPI app did not report a result (some apps never do). Ask the user, or keep it pending.
-        final c = TextEditingController();
-        final pick = await showDialog<String>(
-          context: context,
-          barrierDismissible: false,
-          builder: (ctx) => AlertDialog(
-            title: const Text('Did the payment go through?'),
-            content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${rupees(_paise)} to ${widget.payee.name}. ${chosen.app!.label} did not tell Payly the result, so please check its history or your SMS.'),
+        break;
+      }
+      if (res.outcome == UpiOutcome.pending) break;
+      // Failed, or the app reported nothing. Some apps (PhonePe especially) refuse a payment that another app starts with the
+      // amount filled in ("declined for security reasons"). The fallback opens the app with only the payee and copies the amount.
+      final failed = res.outcome == UpiOutcome.failure;
+      final canPlain = !triedPlain && !p.isMerchant;
+      final c = TextEditingController();
+      final pick = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => AlertDialog(
+          title: Text(failed ? 'The payment did not go through' : 'Did the payment go through?'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(failed
+                  ? '${chosen.app!.label} declined ${rupees(_paise)} to ${p.name}.${canPlain ? ' Some apps block payments started from another app. You can open ${chosen.app!.label} with only the person filled in and type the amount there; Payly copies ${rupees(_paise)} for you.' : ''}'
+                  : '${rupees(_paise)} to ${p.name}. ${chosen.app!.label} did not tell Payly the result, so please check its history or your SMS.${canPlain ? ' If it showed "declined for security reasons", use the button below.' : ''}'),
               const SizedBox(height: 12),
               TextField(controller: c, decoration: const InputDecoration(labelText: 'UPI reference / UTR (optional)', isDense: true)),
             ]),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx, 'pending'), child: const Text('Not sure yet')),
-              TextButton(onPressed: () => Navigator.pop(ctx, 'failed'), child: const Text('It failed')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, 'success'), child: const Text('Paid')),
-            ],
           ),
-        );
-        status = pick ?? 'pending';
-        if (c.text.trim().isNotEmpty) utr = c.text.trim();
+          actions: [
+            if (canPlain) TextButton(onPressed: () => Navigator.pop(ctx, 'plain'), child: const Text('Try without amount')),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'pending'), child: const Text('Not sure yet')),
+            TextButton(onPressed: () => Navigator.pop(ctx, 'failed'), child: const Text('It failed')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, 'success'), child: const Text('Paid')),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (pick == 'plain') {
+        triedPlain = true;
+        await Clipboard.setData(ClipboardData(text: (_paise / 100).toStringAsFixed(_paise % 100 == 0 ? 0 : 2)));
+        _toast('Amount ${rupees(_paise)} copied. Paste it in ${chosen.app!.label}.');
+        res = await UpiLauncher.pay(buildUpiUri(vpa: p.vpa, name: p.name), package: chosen.app!.package);
+        if (!mounted) return;
+        if (res.outcome == UpiOutcome.noApp) return _toast('Could not open ${chosen.app!.label}');
+        utr = res.txnId ?? utr;
+        continue;
+      }
+      status = pick ?? 'pending';
+      if (c.text.trim().isNotEmpty) utr = c.text.trim();
+      break;
     }
     Db.setExternalStatus(ref, status, utr: utr);
     if (!mounted) return;
