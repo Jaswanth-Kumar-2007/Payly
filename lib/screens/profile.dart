@@ -11,6 +11,7 @@ import '../widgets.dart';
 import 'admin.dart';
 import 'budget.dart';
 import 'pin.dart';
+import 'sponsor.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -176,11 +177,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close'))],
               ),
             )),
+        _tile(Icons.star_rounded, 'Star Payly on GitHub', () => openRepo(context), color: const Color(0xFFF5A623)),
+        _tile(Icons.favorite_rounded, 'Sponsor the developer', () => _push(const SponsorScreen()), color: const Color(0xFFE5484D)),
         _tile(Icons.info_outline, 'About Payly', () => showAboutDialog(
               context: context,
               applicationName: 'Payly',
               applicationVersion: kAppVersion,
-              applicationLegalese: 'Powered by KJK\nWallet balance is managed by the Payly admin.',
+              applicationLegalese: 'Powered by KJK\nOpen source: github.com/Jaswanth-Kumar-2007/Payly\nWallet balance is managed by the Payly admin.',
             )),
         if (_admin) _tile(Icons.admin_panel_settings, 'Admin panel', () => _push(const AdminScreen()), color: Colors.deepPurple),
         const Divider(),

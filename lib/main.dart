@@ -14,7 +14,7 @@ import 'theme.dart';
 
 final messengerKey = GlobalKey<ScaffoldMessengerState>();
 final navKey = GlobalKey<NavigatorState>();
-const kAppVersion = '2.0.0';
+const kAppVersion = '3.0.0';
 
 /// True while a logout is in progress: the signed-in UI is torn down BEFORE the session ends,
 /// so no screen ever touches a signed-out account (that caused "something went wrong" on logout).

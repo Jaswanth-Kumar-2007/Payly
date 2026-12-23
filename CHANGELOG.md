@@ -2,6 +2,25 @@
 
 All notable changes to Payly. Format based on [Keep a Changelog](https://keepachangelog.com), versions follow [SemVer](https://semver.org).
 
+## [3.0.0] - 2026-12-23
+
+### Added
+- **Real-time chat server** (Socket.IO, `chat-server/`): instant delivery, typing and online status. Firestore stays the store and the fallback, so chat keeps working if the server is off.
+- **UPI app picker:** choose PhonePe, Paytm, Navi, Google Pay or BHIM from the apps installed on the phone; Payly opens that app directly and reads the results apps send in separate fields.
+- **Try without amount:** if an app declines a payment started with the amount filled in (PhonePe's "declined for security reasons"), reopen it with only the payee and copy the amount.
+- **Support Payly:** star the repo on GitHub and sponsor the developer by UPI (Profile).
+- Admin-side: nothing to publish except the updated `firestore.rules`.
+
+### Fixed
+- **Chat replies refused** ("That action isn't allowed right now") for the person who did not start the chat.
+- UPI links: spaces are `%20` (not `+`), the note is cut to 50 characters, person-to-person payments carry no invented reference, merchant QR parameters (`mc`, `tr`, `sign`) are kept.
+- Chat no longer replaces the conversation with an error screen when the connection drops; it reconnects by itself.
+
+### Upgrade notes
+- Install over 2.0.x (same signing key, data is kept).
+- Publish the updated `firestore.rules` (chat participants may be in any order).
+- Optional: host `chat-server/` and build with `--dart-define=CHAT_URL=...` for instant chat.
+
 ## [2.0.0] - 2026-12-22
 
 Production release. Rolls up 1.0.2 and 1.0.3 and fixes the remaining issues.
