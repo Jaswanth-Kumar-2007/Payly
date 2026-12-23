@@ -146,15 +146,28 @@ class Db {
 
   static Future<void> sendMessage({required String otherUid, required String otherName, required String text, required String myName}) async {
     final ref = fs.collection('chats').doc(chatId(uid, otherUid));
-    final b = fs.batch();
-    b.set(ref, {
-      'participants': [uid, otherUid],
-      'names': {uid: myName, otherUid: otherName},
-      'lastMsg': text,
-      'lastFrom': uid,
-      'lastTs': FieldValue.serverTimestamp(),
-    }, SetOptions(merge: true));
-    b.set(ref.collection('messages').doc(), {'from': uid, 'text': text, 'ts': FieldValue.serverTimestamp()});
+    final msg = ref.collection('messages').doc();
+    final summary = {'lastMsg': text, 'lastFrom': uid, 'lastTs': FieldValue.serverTimestamp()};
+    final body = {'from': uid, 'text': text, 'ts': FieldValue.serverTimestamp()};
+    // Existing chat: update only the summary. The security rules require `participants` to stay exactly as the person who
+    // started the chat stored it, so rewriting it in my own order (me, friend) was refused for the one who replied.
+    try {
+      final b = fs.batch()
+        ..update(ref, {...summary, 'names.$uid': myName, 'names.$otherUid': otherName})
+        ..set(msg, body);
+      await b.commit();
+      return;
+    } on FirebaseException catch (e) {
+      if (e.code != 'not-found') rethrow;
+    }
+    // First message ever between the two: create the chat (participants sorted, so both sides agree on the order).
+    final b = fs.batch()
+      ..set(ref, {
+        'participants': [uid, otherUid]..sort(),
+        'names': {uid: myName, otherUid: otherName},
+        ...summary,
+      })
+      ..set(msg, body);
     await b.commit();
   }
 
