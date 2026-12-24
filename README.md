@@ -165,3 +165,13 @@ made inside other apps on its own; there is no public API for that.
 Wallet payments of ₹10 or more earn a random cashback (₹1–₹15). It is stored in `users/<uid>/rewards`
 (one record per payment) and shown under Offers & rewards. It does not change the wallet balance
 (only admins can do that); an admin can credit it from the admin panel/site.
+
+## Disclaimer
+
+Payly is a **general-purpose, open-source project made for learning and demonstration**. It is **not for real payment use**: it is not a bank or a licensed payment service, and the wallet balance is managed by the Payly admin and is not real money. Payments to other UPI IDs are handed to your own UPI app and are between you and that app.
+
+Use it only for lawful purposes and obey every law that applies to you. Do not use it for fraud, scams, money laundering or any other illegal activity. Any misuse or illegal use of this app is not related to, and is not the responsibility of, the maker, Jaswanth Kumar. You use it at your own risk.
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Jaswanth Kumar. The license text is also in the app under **Profile → About Payly**.
