@@ -1,15 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../main.dart';
 import '../theme.dart';
-import '../upi.dart';
-import 'pay.dart';
 
 const kRepoUrl = 'https://github.com/Jaswanth-Kumar-2007/Payly';
-const kSponsorVpa = '7670841203@ybl';
-const kSponsorName = 'Jaswanth Kumar';
 
 Future<void> openRepo(BuildContext context) async {
   final ok = await launchUrl(Uri.parse(kRepoUrl), mode: LaunchMode.externalApplication).catchError((_) => false);
@@ -33,14 +28,9 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.''';
 
-/// About Payly: version, the notice that this is not for real payments, the MIT licence, and the optional star / sponsor links.
+/// About Payly: version, the notice that this is not for real payments, the MIT licence and the star link.
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
-
-  void _pay(BuildContext context, double? amount) => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => PayScreen(payee: UpiPayee(vpa: kSponsorVpa, name: kSponsorName, amount: amount, note: 'Payly sponsor'))),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -95,42 +85,6 @@ class AboutScreen extends StatelessWidget {
             subtitle: const Text('Jaswanth-Kumar-2007/Payly'),
             trailing: const Icon(Icons.open_in_new),
             onTap: () => openRepo(context),
-          ),
-        ),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Row(children: [IconBadge(Icons.favorite_rounded, Color(0xFFE5484D), size: 40), SizedBox(width: 12), Text('Sponsor the developer', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800))]),
-              const SizedBox(height: 6),
-              Text('Optional. It never affects your account.', style: TextStyle(fontSize: 12.5, color: context.muted)),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(color: context.greyBox, borderRadius: BorderRadius.circular(14)),
-                child: Row(children: [
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('UPI ID', style: TextStyle(fontSize: 11.5, color: context.muted)),
-                    const SelectableText(kSponsorVpa, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
-                  ])),
-                  IconButton(
-                    tooltip: 'Copy',
-                    icon: const Icon(Icons.copy_rounded),
-                    onPressed: () {
-                      Clipboard.setData(const ClipboardData(text: kSponsorVpa));
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID copied')));
-                    },
-                  ),
-                ]),
-              ),
-              const SizedBox(height: 12),
-              Wrap(spacing: 8, runSpacing: 8, children: [
-                for (final a in [20, 50, 100, 500]) OutlinedButton(onPressed: () => _pay(context, a.toDouble()), child: Text('₹$a')),
-                OutlinedButton(onPressed: () => _pay(context, null), child: const Text('Other amount')),
-              ]),
-              const SizedBox(height: 10),
-              Text('Opens your UPI app (PhonePe, Paytm, Navi ...) to complete the payment. Thank you!', style: TextStyle(fontSize: 12.5, color: context.muted)),
-            ]),
           ),
         ),
         const SizedBox(height: 24),

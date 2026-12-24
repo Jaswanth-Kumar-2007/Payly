@@ -262,7 +262,7 @@ class _PayScreenState extends State<PayScreen> {
   }
 
   Future<void> _payExternal() async {
-    final chosen = await pickUpiApp(context, amountText: rupees(_paise), toName: widget.payee.name);
+    final chosen = await pickUpiApp(context, amountText: rupees(_paise), toName: widget.payee.name, canSkipAmount: !widget.payee.isMerchant);
     if (!mounted) return;
     if (chosen.noApps) return _toast('No UPI app found on this device');
     if (chosen.app == null) return; // user closed the picker: nothing was sent
@@ -272,7 +272,17 @@ class _PayScreenState extends State<PayScreen> {
     final uri = buildUpiUri(vpa: p.vpa, name: p.name, amount: _paise / 100, note: _note, txnRef: p.extra['tr'] ?? (p.isMerchant ? ref : null), extra: p.extra);
     // Saved first (locally, even offline), so the payment is never lost if the app is closed or the UPI app gives no result.
     Db.addExternal(vpa: widget.payee.vpa, name: widget.payee.name, paise: _paise, note: _note, status: 'pending', ref: ref);
-    var res = await UpiLauncher.pay(uri, package: chosen.app!.package);
+    var triedPlain = false;
+    late UpiResult res;
+    if (chosen.withoutAmount) {
+      // The user asked for this up front: open the app with only the person filled in, and copy the amount to paste.
+      triedPlain = true;
+      await Clipboard.setData(ClipboardData(text: (_paise / 100).toStringAsFixed(_paise % 100 == 0 ? 0 : 2)));
+      _toast('Amount ${rupees(_paise)} copied. Paste it in ${chosen.app!.label}.');
+      res = await UpiLauncher.pay(buildUpiUri(vpa: p.vpa, name: p.name), package: chosen.app!.package);
+    } else {
+      res = await UpiLauncher.pay(uri, package: chosen.app!.package);
+    }
     if (!mounted) return;
     if (res.outcome == UpiOutcome.noApp) {
       Db.deleteExternal(ref);
@@ -280,7 +290,6 @@ class _PayScreenState extends State<PayScreen> {
     }
     var status = 'pending';
     var utr = res.txnId;
-    var triedPlain = false;
     while (true) {
       if (res.outcome == UpiOutcome.success) {
         status = 'success';
