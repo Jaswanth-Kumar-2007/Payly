@@ -113,8 +113,8 @@ sequenceDiagram
 
 1. Run it: `cd chat-server && npm install && FIREBASE_SERVICE_ACCOUNT='<service account JSON or base64>' npm start`
    (Firebase console > Project settings > Service accounts > Generate new private key. Never commit that file.)
-2. Free hosting: Render (`chat-server/render.yaml`), Railway or Fly.io. Health check: `/health`. A free instance sleeps when idle, so the first message after a long pause may go through Firestore.
-3. Build the app pointing at it: `flutter build apk --release --dart-define=CHAT_URL=https://your-chat-server.onrender.com`
+2. Free hosting: Render (`chat-server/render.yaml`), Railway or Fly.io. Health check: `/health`. Set `FIREBASE_SERVICE_ACCOUNT` (JSON or base64) in the host's environment; see `chat-server/.env.example`. A free instance sleeps when idle, so keep it awake with a free cron job (for example cron-job.org) that opens `/health` every 10 minutes. Without it, the first message after a long pause may go through Firestore instead.
+3. The app uses the official server `https://payly-tegt.onrender.com` by default. To use your own, build with: `flutter build apk --release --dart-define=CHAT_URL=https://your-chat-server.onrender.com`
 4. Local test without Firebase: `cd chat-server && npm test` (runs the server in a dev mode and checks delivery, typing, online status and bad tokens).
 
 ## 4. Release build of the app

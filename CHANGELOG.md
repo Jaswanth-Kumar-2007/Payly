@@ -2,6 +2,20 @@
 
 All notable changes to Payly. Format based on [Keep a Changelog](https://keepachangelog.com), versions follow [SemVer](https://semver.org).
 
+## [3.1.0] - 2026-12-25
+
+### Added
+- **Real-time chat is on by default.** The app connects to the hosted chat server (`https://payly-tegt.onrender.com`), kept awake by a cron job on `/health`. Build with `--dart-define=CHAT_URL=...` to use another server.
+- Chat server: clear start-up messages when `FIREBASE_SERVICE_ACCOUNT` is empty or not valid JSON, `.env.example`, and `npm run dev`.
+
+### Fixed
+- **The first message in a new chat** failed with "That action isn't allowed right now". The security rules refuse an update to a chat that does not exist yet as `permission-denied` (not `not-found`), so the chat was never created. Both cases now create the chat.
+- The chat server stores `participants` in sorted order, like the app.
+
+### Upgrade notes
+- Install over 3.0.0 (same signing key, data is kept). No rules to publish.
+- Redeploy `chat-server/` on Render to pick up the server changes (optional).
+
 ## [3.0.0] - 2026-12-23
 
 ### Added

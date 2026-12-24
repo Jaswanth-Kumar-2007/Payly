@@ -15,8 +15,11 @@ if (DEV) {
 } else {
   // FIREBASE_SERVICE_ACCOUNT = the service-account JSON (plain or base64). Never commit it.
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT || "";
+  if (!raw.trim()) { console.error("FIREBASE_SERVICE_ACCOUNT is empty. In Render: Environment, add FIREBASE_SERVICE_ACCOUNT and paste the whole service-account JSON file (Firebase console, Project settings, Service accounts, Generate new private key)."); process.exit(1); }
   const json = raw.trim().startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
-  admin.initializeApp({ credential: admin.credential.cert(JSON.parse(json)) });
+  let cred;
+  try { cred = JSON.parse(json); } catch { console.error("FIREBASE_SERVICE_ACCOUNT is not valid JSON. Paste the entire downloaded .json file, from the first { to the last }."); process.exit(1); }
+  admin.initializeApp({ credential: admin.credential.cert(cred) });
   fs = admin.firestore();
   verify = async (t) => { const d = await admin.auth().verifyIdToken(String(t)); return { uid: d.uid, name: d.name || "" }; };
 }

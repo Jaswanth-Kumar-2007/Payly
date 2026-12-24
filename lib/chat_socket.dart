@@ -11,12 +11,12 @@ class LiveMsg {
 }
 
 /// Real-time chat over Socket.IO: instant delivery, "typing…" and online status.
-/// Build the app with `--dart-define=CHAT_URL=https://your-chat-server` to turn it on. Without it, or when the
+/// The official build talks to the hosted server; use `--dart-define=CHAT_URL=https://your-chat-server` to point it elsewhere. When the
 /// server cannot be reached, chat keeps working through Firestore alone (just without instant push).
 class ChatSocket {
   ChatSocket._();
   static final ChatSocket I = ChatSocket._();
-  static const _url = String.fromEnvironment('CHAT_URL');
+  static const _url = String.fromEnvironment('CHAT_URL', defaultValue: 'https://payly-tegt.onrender.com');
   static bool get configured => _url.isNotEmpty;
 
   sio.Socket? _s;
