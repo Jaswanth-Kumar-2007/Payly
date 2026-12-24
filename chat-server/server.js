@@ -72,7 +72,7 @@ io.on("connection", (socket) => {
         const msg = ref.collection("messages").doc();
         id = msg.id;
         const b = fs.batch();
-        b.set(ref, { participants: [uid, to], names: { [uid]: socket.data.name || "", [to]: String(d.toName || "").slice(0, 60) }, lastMsg: text, lastFrom: uid, lastTs: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+        b.set(ref, { participants: [uid, to].sort(), names: { [uid]: socket.data.name || "", [to]: String(d.toName || "").slice(0, 60) }, lastMsg: text, lastFrom: uid, lastTs: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
         b.set(msg, { from: uid, text, ts: admin.firestore.FieldValue.serverTimestamp() });
         await b.commit();
       } else id = `${ts}-${Math.random().toString(36).slice(2, 8)}`;

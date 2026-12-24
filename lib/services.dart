@@ -158,15 +158,22 @@ class Db {
       await b.commit();
       return;
     } on FirebaseException catch (e) {
-      if (e.code != 'not-found') rethrow;
+      // An update to a chat that does not exist yet is refused by the security rules as "permission-denied" (the rules
+      // have no existing chat to check), not "not-found". That was the "That action isn't allowed right now" on the very
+      // first message. So both codes mean "create it".
+      if (e.code != 'not-found' && e.code != 'permission-denied') rethrow;
     }
     // First message ever between the two: create the chat (participants sorted, so both sides agree on the order).
+    // merge: if the chat does exist after all, this is an ordinary update that keeps the same two people.
     final b = fs.batch()
-      ..set(ref, {
-        'participants': [uid, otherUid]..sort(),
-        'names': {uid: myName, otherUid: otherName},
-        ...summary,
-      })
+      ..set(
+          ref,
+          {
+            'participants': [uid, otherUid]..sort(),
+            'names': {uid: myName, otherUid: otherName},
+            ...summary,
+          },
+          SetOptions(merge: true))
       ..set(msg, body);
     await b.commit();
   }
