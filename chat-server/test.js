@@ -12,6 +12,13 @@ const mk = (token) => io(`http://localhost:${PORT}`, { auth: { token }, transpor
     await wait(800);
     const bad = mk(""); const err = await once(bad, "connect_error"); assert.equal(err.message, "unauthorized"); bad.close();
     const a = mk("alice:Alice"), b = mk("bob:Bob"); await Promise.all([once(a, "connect"), once(b, "connect")]);
+    const id = "abcdEFGH0123456789ij";
+    const delivered = once(b, "message");
+    const identified = await new Promise((r) => a.emit("send", { id, to: "bob", text: "idempotent transport" }, r));
+    assert.equal(identified.id, id);
+    assert.equal((await delivered).id, id);
+    const invalid = await new Promise((r) => a.emit("send", { id: "bad/id", to: "bob", text: "invalid" }, r));
+    assert.equal(invalid.ok, false);
     const pres = await new Promise((r) => a.emit("watch", ["bob", "carol"], r)); assert.deepEqual(pres, { bob: true, carol: false });
     const got = once(b, "message"), echo = once(a, "message");
     const ack = await new Promise((r) => a.emit("send", { to: "bob", text: "hello bob" }, r));

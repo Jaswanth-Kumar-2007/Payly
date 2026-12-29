@@ -144,11 +144,21 @@ class Db {
   static Stream<QuerySnapshot<Map<String, dynamic>>> chatMessages(String otherUid) =>
       fs.collection('chats').doc(chatId(uid, otherUid)).collection('messages').orderBy('ts').snapshots();
 
-  static Future<void> sendMessage({required String otherUid, required String otherName, required String text, required String myName}) async {
+  static String newChatMessageId(String otherUid) =>
+      fs.collection('chats').doc(chatId(uid, otherUid)).collection('messages').doc().id;
+
+  static Future<void> sendMessage({required String messageId, required String otherUid, required String otherName, required String text, required String myName}) async {
     final ref = fs.collection('chats').doc(chatId(uid, otherUid));
-    final msg = ref.collection('messages').doc();
+    final msg = ref.collection('messages').doc(messageId);
     final summary = {'lastMsg': text, 'lastFrom': uid, 'lastTs': FieldValue.serverTimestamp()};
     final body = {'from': uid, 'text': text, 'ts': FieldValue.serverTimestamp()};
+    Future<bool> alreadyStored(FirebaseException error) async {
+      if (error.code != 'permission-denied') return false;
+      // The socket may have already created the immutable message before its acknowledgement was lost.
+      final stored = (await msg.get(const GetOptions(source: Source.server))).data();
+      return stored?['from'] == body['from'] && stored?['text'] == body['text'];
+    }
+
     // Existing chat: update only the summary. The security rules require `participants` to stay exactly as the person who
     // started the chat stored it, so rewriting it in my own order (me, friend) was refused for the one who replied.
     try {
@@ -162,6 +172,7 @@ class Db {
       // have no existing chat to check), not "not-found". That was the "That action isn't allowed right now" on the very
       // first message. So both codes mean "create it".
       if (e.code != 'not-found' && e.code != 'permission-denied') rethrow;
+      if (await alreadyStored(e)) return;
     }
     // First message ever between the two: create the chat (participants sorted, so both sides agree on the order).
     // merge: if the chat does exist after all, this is an ordinary update that keeps the same two people.
@@ -175,7 +186,11 @@ class Db {
           },
           SetOptions(merge: true))
       ..set(msg, body);
-    await b.commit();
+    try {
+      await b.commit();
+    } on FirebaseException catch (e) {
+      if (!await alreadyStored(e)) rethrow;
+    }
   }
 
   static Stream<QuerySnapshot<Map<String, dynamic>>> myChats() => fs.collection('chats').where('participants', arrayContains: uid).snapshots();

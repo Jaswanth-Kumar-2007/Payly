@@ -20,6 +20,7 @@ class ChatSocket {
   static bool get configured => _url.isNotEmpty;
 
   sio.Socket? _s;
+  bool _idempotentSend = false;
   final _msgs = StreamController<LiveMsg>.broadcast();
   final _typing = StreamController<({String from, bool on})>.broadcast();
   final _presence = StreamController<({String uid, bool online})>.broadcast();
@@ -51,6 +52,7 @@ class ChatSocket {
           .enableForceNew()
           .build(),
     );
+    s.on('chat:capabilities', (data) { _idempotentSend = data is Map && data['idempotentSend'] == true; });
     s.on('message', (d) {
       final m = _parse(d);
       if (m != null) _msgs.add(m);
@@ -64,13 +66,14 @@ class ChatSocket {
         _presence.add((uid: '${d['uid']}', online: d['online'] == true));
       }
     });
-    s.onDisconnect((_) => _online.clear());
+    s.onDisconnect((_) { _idempotentSend = false; _online.clear(); });
     _s = s;
   }
 
   void disconnect() {
     _s?.dispose();
     _s = null;
+    _idempotentSend = false;
     _online.clear();
   }
 
@@ -98,17 +101,20 @@ class ChatSocket {
     if (s != null && s.connected) s.emit('typing', {'to': uid, 'on': on});
   }
 
-  /// Sends through the server. Returns the stored message, or null when the server is unreachable or refused
-  /// (the caller then writes to Firestore directly).
-  Future<LiveMsg?> send({required String to, required String toName, required String text}) async {
+  /// Returns false when an idempotent socket send is unavailable. The caller can then write to Firestore.
+  Future<bool> send({required String id, required String to, required String toName, required String text}) async {
     final s = _s;
-    if (s == null || !s.connected) return null;
+    if (s == null || !s.connected || !_idempotentSend) return false;
+    final dynamic reply;
     try {
-      final r = await s.emitWithAckAsync('send', {'to': to, 'toName': toName, 'text': text}).timeout(const Duration(seconds: 5));
-      if (r is Map && r['ok'] == true) {
-        return LiveMsg('${r['id']}', '', FirebaseAuth.instance.currentUser?.uid ?? '', to, text, DateTime.fromMillisecondsSinceEpoch((r['ts'] as num?)?.toInt() ?? DateTime.now().millisecondsSinceEpoch));
-      }
-    } catch (_) {}
-    return null;
+      reply = await s.emitWithAckAsync('send', {'id': id, 'to': to, 'toName': toName, 'text': text}).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      return false;
+    }
+    if (reply is Map && reply['ok'] == true) return reply['id'] == id;
+    if (reply is Map && reply['error'] != null && reply['error'] != 'server error') {
+      throw const FormatException('The chat server rejected this message.');
+    }
+    return false;
   }
 }

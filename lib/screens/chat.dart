@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -88,17 +89,20 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _send() async {
     final text = _c.text.trim();
     if (text.isEmpty) return;
+    final sender = Db.uid;
+    final messageId = Db.newChatMessageId(widget.otherUid);
     _c.clear();
     _typingIdle?.cancel();
     _sentTyping = false;
     ChatSocket.I.typingTo(widget.otherUid, false);
     try {
       // Instant path first; if the server is asleep or unreachable, write to Firestore directly so the message is never lost.
-      final sent = await ChatSocket.I.send(to: widget.otherUid, toName: widget.otherName, text: text);
-      if (sent == null) {
-        await Db.sendMessage(otherUid: widget.otherUid, otherName: widget.otherName, text: text, myName: Session.name);
+      final sent = await ChatSocket.I.send(id: messageId, to: widget.otherUid, toName: widget.otherName, text: text);
+      if (!sent && FirebaseAuth.instance.currentUser?.uid == sender) {
+        await Db.sendMessage(messageId: messageId, otherUid: widget.otherUid, otherName: widget.otherName, text: text, myName: Session.name);
       }
     } catch (e) {
+      if (mounted && _c.text.isEmpty && FirebaseAuth.instance.currentUser?.uid == sender) _c.text = text;
       messengerKey.currentState?.showSnackBar(SnackBar(content: Text(friendlyError(e))));
     }
   }

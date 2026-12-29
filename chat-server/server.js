@@ -45,6 +45,7 @@ io.use(async (socket, next) => {
 
 io.on("connection", (socket) => {
   const uid = socket.data.uid;
+  socket.emit("chat:capabilities", { idempotentSend: true });
   socket.join(`u:${uid}`);
   online.set(uid, (online.get(uid) || 0) + 1);
   io.to(`w:${uid}`).emit("presence", { uid, online: true });
@@ -60,7 +61,7 @@ io.on("connection", (socket) => {
     if (d && typeof d.to === "string") io.to(`u:${d.to}`).emit("typing", { from: uid, on: !!d.on });
   });
 
-  // d = { to, text, toName? }. Ack: { ok, id, ts } or { ok:false, error }.
+  // d = { to, text, toName?, id? }. Ack: { ok, id, ts } or { ok:false, error }.
   socket.on("send", async (d, ack) => {
     const reply = typeof ack === "function" ? ack : () => {};
     try {
@@ -69,18 +70,27 @@ io.on("connection", (socket) => {
       if (!text || text.length > 500) return reply({ ok: false, error: "bad text" });
       if (limited(uid)) return reply({ ok: false, error: "slow down" });
       const cid = chatId(uid, to);
-      let id, ts = Date.now();
+      if (d.id != null && (typeof d.id !== "string" || !/^[A-Za-z0-9]{20}$/.test(d.id))) {
+        return reply({ ok: false, error: "bad message id" });
+      }
+      let id = d.id, ts = Date.now(), created = true;
       if (fs) {
         const ref = fs.collection("chats").doc(cid);
-        const msg = ref.collection("messages").doc();
+        const msg = id ? ref.collection("messages").doc(id) : ref.collection("messages").doc();
         id = msg.id;
-        const b = fs.batch();
-        b.set(ref, { participants: [uid, to].sort(), names: { [uid]: socket.data.name || "", [to]: String(d.toName || "").slice(0, 60) }, lastMsg: text, lastFrom: uid, lastTs: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
-        b.set(msg, { from: uid, text, ts: admin.firestore.FieldValue.serverTimestamp() });
-        await b.commit();
-      } else id = `${ts}-${Math.random().toString(36).slice(2, 8)}`;
+        const result = await fs.runTransaction(async (tx) => {
+          const existing = (await tx.get(msg)).data();
+          if (existing) return { created: false, matches: existing.from === uid && existing.text === text, ts: existing.ts?.toMillis() };
+          tx.set(ref, { participants: [uid, to].sort(), names: { [uid]: socket.data.name || "", [to]: String(d.toName || "").slice(0, 60) }, lastMsg: text, lastFrom: uid, lastTs: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+          tx.create(msg, { from: uid, text, ts: admin.firestore.FieldValue.serverTimestamp() });
+          return { created: true, matches: true };
+        });
+        if (!result.matches) return reply({ ok: false, error: "message id is already in use" });
+        created = result.created;
+        ts = result.ts ?? ts;
+      } else id ??= ts + "-" + Math.random().toString(36).slice(2, 8);
       const m = { id, cid, from: uid, to, text, ts };
-      io.to(`u:${to}`).to(`u:${uid}`).emit("message", m);
+      if (created) io.to(`u:${to}`).to(`u:${uid}`).emit("message", m);
       reply({ ok: true, id, ts });
     } catch (e) { console.error("send failed", e.message); reply({ ok: false, error: "server error" }); }
   });
